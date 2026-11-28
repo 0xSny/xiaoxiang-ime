@@ -135,11 +135,19 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
-        heightConstraint?.constant = totalHeight(forWidth: size.width)
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+            guard let self = self else { return }
+            self.heightConstraint?.constant = self.totalHeight()
+            self.view.setNeedsLayout()
+        }
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
+        if let hc = heightConstraint, abs(hc.constant - totalHeight()) > 0.5 {
+            hc.constant = totalHeight()
+            view.setNeedsLayout()
+        }
         themes.refreshSettling()
     }
 
@@ -199,10 +207,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         if let hc = heightConstraint, abs(hc.constant - totalHeight()) > 0.5 { hc.constant = totalHeight() }
     }
 
-    private func totalHeight(forWidth w: CGFloat? = nil) -> CGFloat {
-        let width = w ?? UIScreen.main.bounds.width
-        let landscape = width > UIScreen.main.bounds.height
-        let base: CGFloat = landscape ? 158 : 216
+    /// Orientation comes from the size class, never from UIScreen / window bounds: inside a keyboard extension those
+    /// are host-dependent (and the keyboard window is always wider than tall), which made some hosts get the
+    /// short landscape height in portrait.
+    private var isLandscape: Bool { traitCollection.verticalSizeClass == .compact }
+
+    private func totalHeight() -> CGFloat {
+        let base: CGFloat = isLandscape ? 158 : 216
         return 44 + (base * CGFloat(settings.keyboardHeight)).rounded()
     }
 
