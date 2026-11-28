@@ -61,6 +61,9 @@ jobs:
           grep -q "你好" build/smoke_pinyin.txt
           grep -q "我爱你" build/smoke_pinyin.txt
           grep -q "今天天气" build/smoke_pinyin.txt
+          ./build/engine_test Resources/dict.bin pinyin wsm zmb | tee build/smoke_jianpin.txt
+          grep -q "为什么" build/smoke_jianpin.txt
+          grep -q "怎么办" build/smoke_jianpin.txt
           ./build/engine_test Resources/dict.bin xiaohe nihk uuuu | tee build/smoke_xiaohe.txt
           grep -q "你" build/smoke_xiaohe.txt
           mkdir -p build/ud && IME_USERDIR=build/ud IME_LEARN=5 ./build/engine_test Resources/dict.bin pinyin shurufa | tee build/smoke_learn.txt

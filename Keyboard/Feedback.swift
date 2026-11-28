@@ -38,7 +38,8 @@ final class HapticEngine {
 }
 
 /// Low-latency key click. Uses a short synthesized buffer on an ambient, mix-with-others session so
-/// background music/video is never paused or ducked. Falls back to the system keyboard click sounds.
+/// background music/video is never paused or ducked. Engine start-up runs off the main thread (it can take
+/// 50-200 ms); until it is ready, and if it ever fails, the system keyboard click sounds are used.
 final class ClickPlayer {
     enum Kind: Int { case key = 0, delete, space }
 
@@ -49,29 +50,52 @@ final class ClickPlayer {
     private var node: AVAudioPlayerNode?
     private var buffers: [AVAudioPCMBuffer] = []
     private var failed = false
+    private var warming = false
+    private var token = 0
+    private let setupQueue = DispatchQueue(label: "com.custom.ime.audio-setup", qos: .userInitiated)
 
-    /// Must be called from a user gesture (first touch).
+    /// Safe to call repeatedly from the main thread; does nothing once running or while starting.
     func warmUp() {
-        guard enabled, engine == nil, !failed else { return }
-        let session = AVAudioSession.sharedInstance()
-        do {
-            try session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
-            let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
-            let e = AVAudioEngine()
-            let n = AVAudioPlayerNode()
-            e.attach(n)
-            e.connect(n, to: e.mainMixerNode, format: format)
-            buffers = [makeClick(format, freq: 2100, decay: 260), makeClick(format, freq: 1250, decay: 220),
-                       makeClick(format, freq: 1650, decay: 240)]
-            n.volume = volume
-            try e.start()
-            n.play()
-            engine = e
-            node = n
-        } catch {
-            failed = true
-            engine = nil
-            node = nil
+        guard enabled, engine == nil, !failed, !warming else { return }
+        warming = true
+        let myToken = token
+        let vol = volume
+        setupQueue.async { [weak self] in
+            var built: (AVAudioEngine, AVAudioPlayerNode, [AVAudioPCMBuffer])?
+            do {
+                let session = AVAudioSession.sharedInstance()
+                try session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+                let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
+                let e = AVAudioEngine()
+                let n = AVAudioPlayerNode()
+                e.attach(n)
+                e.connect(n, to: e.mainMixerNode, format: format)
+                let bufs = [ClickPlayer.makeClick(format, freq: 2100, decay: 260),
+                            ClickPlayer.makeClick(format, freq: 1250, decay: 220),
+                            ClickPlayer.makeClick(format, freq: 1650, decay: 240)]
+                n.volume = vol
+                try e.start()
+                n.play()
+                built = (e, n, bufs)
+            } catch {
+                built = nil
+            }
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.warming = false
+                if self.token != myToken {            // the keyboard went away meanwhile
+                    built?.1.stop(); built?.0.stop()
+                    return
+                }
+                if let b = built {
+                    self.engine = b.0
+                    self.node = b.1
+                    self.buffers = b.2
+                    self.node?.volume = self.volume
+                } else {
+                    self.failed = true
+                }
+            }
         }
     }
 
@@ -82,20 +106,20 @@ final class ClickPlayer {
             if !node.isPlaying { node.play() }
             return
         }
-        if failed || engine == nil {
-            let ids: [SystemSoundID] = [1104, 1155, 1156]
-            AudioServicesPlaySystemSound(ids[kind.rawValue])
-        }
+        let ids: [SystemSoundID] = [1104, 1155, 1156]
+        AudioServicesPlaySystemSound(ids[kind.rawValue])
     }
 
     func shutDown() {
+        token += 1
+        warming = false
         node?.stop()
         engine?.stop()
         node = nil
         engine = nil
     }
 
-    private func makeClick(_ format: AVAudioFormat, freq: Double, decay: Double) -> AVAudioPCMBuffer {
+    private static func makeClick(_ format: AVAudioFormat, freq: Double, decay: Double) -> AVAudioPCMBuffer {
         let rate = format.sampleRate
         let frames = AVAudioFrameCount(rate * 0.028)
         let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames)!

@@ -45,6 +45,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
     private var capsuleWork: DispatchWorkItem?
     private var userMenuItem: CandItem?
     private var warmed = false
+    private var prevWasCJK = false      // our own last insertion ended with a Chinese character
 
     private var composing: Bool { !strokes.isEmpty || !picks.isEmpty }
     private var isXiaohe: Bool { settings.scheme == 1 }
@@ -568,6 +569,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         textDocumentProxy.insertText(smartPrefix(for: text) + text)
         engine?.commit(learned)
         lastCommit = (text, CACurrentMediaTime())
+        prevWasCJK = (text.unicodeScalars.last?.value ?? 0) >= 0x4E00
         strokes.removeAll(keepingCapacity: true)
         picks.removeAll(keepingCapacity: true)
         result = nil
@@ -645,9 +647,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         if composing { flushComposingAsRaw() }
         var text = String(UnicodeScalar(ch))
         if uppercase { text = text.uppercased() }
-        if settings.autoSpace == 1, let prev = textDocumentProxy.documentContextBeforeInput?.unicodeScalars.last, prev.value >= 0x4E00, prev.value <= 0x9FFF {
+        // Only consult the host (an IPC round trip) right after we ourselves committed Chinese text.
+        if settings.autoSpace == 1, prevWasCJK,
+           let prev = textDocumentProxy.documentContextBeforeInput?.unicodeScalars.last, prev.value >= 0x4E00, prev.value <= 0x9FFF {
             text = " " + text
         }
+        prevWasCJK = false
         textDocumentProxy.insertText(text)
         engine?.resetContext()
         lastCommit = nil
@@ -661,6 +666,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
     }
 
     private func insertSymbolText(_ text: String) {
+        prevWasCJK = false
         lastSpaceTime = 0
         lastCommit = nil
         textDocumentProxy.insertText(text)
@@ -690,6 +696,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
                 return
             }
         }
+        prevWasCJK = false
         textDocumentProxy.insertText(" ")
         lastSpaceTime = now
         lastCommit = nil

@@ -158,7 +158,8 @@ private:
     uint64_t curGen_ = 0;
     float lnTotal_ = 24.f;
     std::vector<std::vector<uint16_t>> fuzzyAlts_;
-    Mask iniTok_[kInitialCount];
+    Mask iniTok_[kInitialCount];     // strict initials (+ fuzzy partners)
+    Mask jianpin_[kInitialCount];    // single-letter abbreviations: z/c/s also cover zh/ch/sh
     Mask zeroMask_[26];
     uint64_t ctxKey_ = 0;
     uint32_t ctxId_ = 0xFFFFFFFFu;

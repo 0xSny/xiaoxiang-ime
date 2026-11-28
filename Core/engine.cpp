@@ -87,6 +87,11 @@ void Engine::setSettings(const EngineSettings& s) {
     pair(kFuzzyLN, 8, 7);
     pair(kFuzzyFH, 4, 11);
     pair(kFuzzyRL, 18, 8);
+    // A lone abbreviation letter z / c / s stands for z|zh, c|ch, s|sh (wsm -> 为什么, zd -> 知道).
+    for (int i = 0; i < kInitialCount; i++) jianpin_[i] = iniTok_[i];
+    jianpin_[19].orWith(iniTok_[15]);
+    jianpin_[20].orWith(iniTok_[16]);
+    jianpin_[21].orWith(iniTok_[17]);
 }
 
 bool Engine::openUserData(const char* dir) { return user_.open(dir); }
@@ -178,7 +183,7 @@ void Engine::genTokens() {
                 if (set_.jianpin) {
                     int ini = X.initialOfKey(k1);
                     uint8_t fl = 2 | (c1 < -1e-6f ? 1 : 0);
-                    if (ini >= 0) addTok(i, i + 1, -1, &iniTok_[ini], kJianpin + c1, fl);
+                    if (ini >= 0) addTok(i, i + 1, -1, &jianpin_[ini], kJianpin + c1, fl);
                     else if (X.isZeroKey(k1)) addTok(i, i + 1, -1, &zeroMask_[a], kJianpin + c1, fl);
                 }
             }
@@ -206,7 +211,7 @@ void Engine::genTokens() {
             }
             if (set_.jianpin) {
                 int ini = T.initialOfLetter(static_cast<char>('a' + a));
-                if (ini >= 0) addTok(i, i + 1, -1, &iniTok_[ini], kJianpin + c0, 2 | (c0 < -1e-6f ? 1 : 0));
+                if (ini >= 0) addTok(i, i + 1, -1, &jianpin_[ini], kJianpin + c0, 2 | (c0 < -1e-6f ? 1 : 0));
             }
         }
         if (set_.jianpin && i + 1 < n_ && primary_[i + 1] == 'h') {
@@ -592,36 +597,43 @@ std::shared_ptr<Result> Engine::decode(const KeyStroke* keys, int n, uint64_t ge
         }
     }
 
-    // whole-input matches, prefix matches
-    std::vector<int> whole, prefix;
+    // Whole-input matches and completions share one ranking. When a legal full-syllable reading exists,
+    // words that only match through jianpin initials sink to the bottom instead of crowding the list.
+    const bool strictCover = !hypsA[n_].empty();
+    struct Whole { float score; int idx; bool completion; };
+    std::vector<Whole> wholeList;
+    std::vector<int> prefix;
     for (int i = 0; i < static_cast<int>(lw_.size()); i++) {
         const LWord& w = lw_[i];
         if (w.start != 0) continue;
-        (w.end >= n_ ? whole : prefix).push_back(i);
+        if (w.end >= n_) {
+            float sc = w.lnP + w.cost - ((w.flags & 2) ? 30.f : 0.f) - ((strictCover && (w.flags & 4)) ? 15.f : 0.f);
+            wholeList.push_back({sc, i, false});
+        } else {
+            prefix.push_back(i);
+        }
     }
-    auto wscore = [&](const LWord& w) { return w.lnP + w.cost - ((w.flags & 2) ? 30.f : 0.f); };
-    std::sort(whole.begin(), whole.end(), [&](int a, int b) { return wscore(lw_[a]) > wscore(lw_[b]); });
-    int added = 0;
-    for (int i : whole) {
-        if (added >= 70) break;
-        const LWord& w = lw_[i];
-        std::string t = wordText(w);
-        size_t before = res->cands.size();
-        pushCand(*res, t, sylPool_.data() + w.sylOff, w.nsyl, w.end, static_cast<uint8_t>(((w.flags & 1) ? kCandUser : 0) | ((w.flags & 2) ? kCandCorrected : 0)),
-                 w.lnP + w.cost, (w.flags & 1) ? user_.word(static_cast<int>(w.id)).baseLn : w.lnP, w.key,
-                 (w.flags & 1) ? kNone : w.id, seen);
-        if (res->cands.size() > before) added++;
-    }
-    // completions (input is a prefix of the word's reading)
     if (!compl_.empty()) {
         std::sort(compl_.begin(), compl_.end(), [](const LWord& a, const LWord& b) { return a.lnP + a.cost > b.lnP + b.cost; });
-        int c = 0;
-        for (const LWord& w : compl_) {
-            if (c >= 4) break;
-            size_t before = res->cands.size();
+        for (int i = 0; i < static_cast<int>(compl_.size()) && i < 6; i++)
+            wholeList.push_back({compl_[i].lnP + compl_[i].cost, i, true});
+    }
+    std::sort(wholeList.begin(), wholeList.end(), [](const Whole& a, const Whole& b) { return a.score > b.score; });
+    int added = 0;
+    for (const Whole& e : wholeList) {
+        if (added >= 76) break;
+        size_t before = res->cands.size();
+        if (e.completion) {
+            const LWord& w = compl_[e.idx];
             pushCand(*res, wordText(w), sylPool_.data() + w.sylOff, w.nsyl, n_, kCandCompletion, w.lnP + w.cost, w.lnP, w.key, w.id, seen);
-            if (res->cands.size() > before) c++;
+        } else {
+            const LWord& w = lw_[e.idx];
+            pushCand(*res, wordText(w), sylPool_.data() + w.sylOff, w.nsyl, w.end,
+                     static_cast<uint8_t>(((w.flags & 1) ? kCandUser : 0) | ((w.flags & 2) ? kCandCorrected : 0)),
+                     w.lnP + w.cost, (w.flags & 1) ? user_.word(static_cast<int>(w.id)).baseLn : w.lnP, w.key,
+                     (w.flags & 1) ? kNone : w.id, seen);
         }
+        if (res->cands.size() > before) added++;
     }
     auto pscore = [&](const LWord& w) {
         return w.lnP + w.cost + 2.5f * (w.nsyl - 1) - ((w.flags & 2) ? 8.f : 0.f) - ((w.flags & 4) ? 3.f : 0.f);
