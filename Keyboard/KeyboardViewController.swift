@@ -795,9 +795,15 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
             applySettings(initial: false)
         case .symbols:
             showGrid(PanelData.symbols())
+        case .emoji:
+            showGrid(PanelData.emoji())
+        case .separator:
+            appendSeparator()
         case .cnEn:
             if composing { flushComposingAsRaw() }
             englishMode.toggle()
+            shift = .off
+            canvas.setShift(.off)
             engine?.resetContext()
             canvas.setEnglishMode(englishMode)
         case .oneHandToggle:
@@ -805,6 +811,15 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         default:
             break
         }
+    }
+
+    /// 分词: an apostrophe that pins a syllable boundary ("xi'an"); ignored when it cannot apply.
+    private func appendSeparator() {
+        guard composing, !englishMode, let last = strokes.last, primaryLetter(last) != 39, strokes.count < 40 else { return }
+        strokes.append(IMEKeyStroke(n: 1, c: (39, 0, 0), p: (1, 0, 0)))
+        lastEdit = CACurrentMediaTime()
+        showPreedit()
+        scheduleDecode()
     }
 
     func canvasGlobeDown(_ view: UIView, event: UIEvent?) {

@@ -14,6 +14,9 @@ enum KeyAction: Equatable {
     case cnEn                // toggle Chinese / English
     case globe
     case insert(String)      // insert text directly
+    case separator           // 分词: apostrophe that forces a syllable boundary
+    case emoji               // open the emoji panel
+    case punct               // comma key (swipe up: period), follows Chinese / English mode
     case oneHandToggle
 }
 
@@ -55,6 +58,7 @@ final class KeyDef {
     let main = CATextLayer()
     let hint = CATextLayer()
     let corner = CATextLayer()
+    let tag = CATextLayer()          // initial identity (sh / ch / zh) on U / I / V
     let iconLayer = CALayer()
 
     init(_ a: KeyAction) {
@@ -166,7 +170,7 @@ final class KeyboardCanvas: UIView {
 
     func configure(layout: CanvasLayout, scheme: Int, hintStyle: Int, swipeUp: Bool, oneHand: Int, showGlobe: Bool,
                    english: Bool, bubble: Bool, spatial: Bool, backspaceSwipe: Bool, cursorSensitivity: Double) {
-        let structural = layout != layoutKind || oneHand != self.oneHand || showGlobe != self.showGlobe || keys.isEmpty
+        let structural = layout != layoutKind || oneHand != self.oneHand || showGlobe != self.showGlobe || keys.isEmpty || english != englishMode
         let labels = scheme != self.scheme || hintStyle != self.hintStyle || swipeUp != swipeEnabled || english != englishMode
         layoutKind = layout
         self.scheme = scheme
@@ -213,8 +217,9 @@ final class KeyboardCanvas: UIView {
     }
 
     func setEnglishMode(_ e: Bool) {
+        guard e != englishMode else { return }
         englishMode = e
-        refreshLabels()
+        rebuildKeys()          // the key set differs: 分词 (Chinese) vs shift (English)
     }
 
     // MARK: building keys
@@ -222,7 +227,7 @@ final class KeyboardCanvas: UIView {
     private func rebuildKeys() {
         for k in keys {
             k.shadow.removeFromSuperlayer(); k.face.removeFromSuperlayer(); k.shine.removeFromSuperlayer()
-            k.main.removeFromSuperlayer(); k.hint.removeFromSuperlayer(); k.corner.removeFromSuperlayer()
+            k.main.removeFromSuperlayer(); k.hint.removeFromSuperlayer(); k.corner.removeFromSuperlayer(); k.tag.removeFromSuperlayer()
             k.iconLayer.removeFromSuperlayer()
         }
         keys.removeAll(keepingCapacity: true)
@@ -241,13 +246,15 @@ final class KeyboardCanvas: UIView {
         if layoutKind == .letters {
             for c in "qwertyuiop".utf8 { add(.letter(c)) }
             for c in "asdfghjkl".utf8 { add(.letter(c)) }
-            add(.shift, icon: "shift", function: true)
+            if englishMode { add(.shift, icon: "shift", function: true) } else { add(.separator, title: "分词", function: true) }
             for c in "zxcvbnm".utf8 { add(.letter(c)) }
             add(.backspace, icon: "delete.left", function: true)
             add(.numbers, title: "123", function: true)
             if showGlobe { add(.globe, icon: "globe", function: true) }
-            add(.cnEn, title: englishMode ? "英" : "中", function: true)
+            add(.emoji, icon: "face.smiling", function: true)
+            add(.punct)
             add(.space, title: "空格")
+            add(.cnEn, title: englishMode ? "英" : "中", function: true)
             add(.returnKey, title: returnTitle, function: true)
         } else {
             let grid: [[String]] = [["+", "1", "2", "3", "⌫"], ["-", "4", "5", "6", "¥"], ["×", "7", "8", "9", "$"],
@@ -269,7 +276,7 @@ final class KeyboardCanvas: UIView {
         for k in keys {
             k.shadow.actions = ["backgroundColor": NSNull(), "frame": NSNull(), "bounds": NSNull(), "position": NSNull()]
             k.face.actions = ["backgroundColor": NSNull(), "frame": NSNull(), "bounds": NSNull(), "position": NSNull()]
-            for t in [k.main, k.hint, k.corner] {
+            for t in [k.main, k.hint, k.corner, k.tag] {
                 t.alignmentMode = .center
                 t.isWrapped = false
                 t.truncationMode = .none
@@ -284,6 +291,7 @@ final class KeyboardCanvas: UIView {
             layer.addSublayer(k.main)
             layer.addSublayer(k.hint)
             layer.addSublayer(k.corner)
+            layer.addSublayer(k.tag)
         }
         // bubble goes to the host (above toolbar), otherwise onto the canvas
         bubbleLayer.removeFromSuperlayer()
@@ -348,12 +356,14 @@ final class KeyboardCanvas: UIView {
             }
             keys[idx].frame = CGRect(x: ax + aw - sw, y: rowY(2), width: sw, height: kh); idx += 1
             // bottom row weights
-            var weights: [CGFloat] = [1.3]
-            if showGlobe { weights.append(1.0) }
-            weights.append(1.0)
-            let spaceW: CGFloat = 10 - weights.reduce(0, +) - 2.0
-            weights.append(spaceW)
-            weights.append(2.0)
+            var weights: [CGFloat] = [1.25]               // 123
+            if showGlobe { weights.append(1.0) }          // globe (only when the system asks for it)
+            weights.append(1.0)                           // emoji
+            weights.append(1.0)                           // ，/。
+            let spaceW: CGFloat = 10 - weights.reduce(0, +) - 1.25 - 2.0
+            weights.append(spaceW)                        // space
+            weights.append(1.25)                          // 中/英
+            weights.append(2.0)                           // return
             let n = CGFloat(weights.count)
             let unit = (aw - (n - 1) * gap) / weights.reduce(0, +)
             var x = ax
@@ -431,58 +441,65 @@ final class KeyboardCanvas: UIView {
         for l in [k.shadow, k.face] { l.cornerRadius = 5.5; l.cornerCurve = .continuous }
         k.shine.cornerRadius = 0.5
         let textColor = accent ? t.accentText : t.text
-        for l in [k.main, k.hint, k.corner] { l.contentsScale = scale }
+        for l in [k.main, k.hint, k.corner, k.tag] { l.contentsScale = scale }
         k.iconLayer.contentsScale = scale
 
         // reset
-        k.main.string = nil; k.hint.string = nil; k.corner.string = nil
+        k.main.string = nil; k.hint.string = nil; k.corner.string = nil; k.tag.string = nil; k.tag.isHidden = true
         k.iconLayer.contents = nil
         k.main.isHidden = false; k.hint.isHidden = true; k.corner.isHidden = true; k.iconLayer.isHidden = true
 
         let w = max(k.frame.width, 1)
         switch k.action {
-        case .letter:
-            let disp = letterDisplay(k)
-            let xiaohe = scheme == 1 && !englishMode && hintStyle != 2
-            var mainSize: CGFloat = 22
-            if xiaohe { mainSize = hintStyle == 0 ? 19 : 20 }
-            let initial = (xiaohe && hintStyle == 0) ? XiaoheHints.initials[k.letter] : nil
-            let attr = NSMutableAttributedString(string: disp, attributes: [.font: UIFont.systemFont(ofSize: mainSize, weight: .regular), .foregroundColor: textColor])
-            if let ini = initial {
-                attr.append(NSAttributedString(string: " " + ini, attributes: [.font: UIFont.systemFont(ofSize: 9.5, weight: .medium), .foregroundColor: t.accent]))
-            }
-            k.main.string = attr
-            // finals mnemonic
-            if xiaohe, let finals = XiaoheHints.finals[k.letter] {
-                k.hint.isHidden = false
-                let color = t.text.withAlphaComponent(0.6)
-                if hintStyle == 0 && finals.count == 2 {
-                    let s = finals[0] + "\n" + finals[1]
-                    let f = fitFont(finals.max(by: { $0.count < $1.count })!, size: 8, weight: .regular, maxWidth: w - 6, minSize: 6)
-                    let ps = NSMutableParagraphStyle(); ps.alignment = .center; ps.lineSpacing = -1.5; ps.maximumLineHeight = f.pointSize + 1
-                    k.hint.string = NSAttributedString(string: s, attributes: [.font: f, .foregroundColor: color, .paragraphStyle: ps])
-                } else {
-                    let s = finals.joined(separator: "/")
-                    let f = fitFont(s, size: hintStyle == 0 ? 9 : 8.5, weight: .regular, maxWidth: w - 6, minSize: 6)
-                    let ps = NSMutableParagraphStyle(); ps.alignment = .center
-                    k.hint.string = NSAttributedString(string: s, attributes: [.font: f, .foregroundColor: color, .paragraphStyle: ps])
+        case .letter, .punct:
+            var xiaohe = false
+            if case .punct = k.action {
+                k.main.string = NSAttributedString(string: englishMode ? "," : "，", attributes: [.font: UIFont.systemFont(ofSize: 22, weight: .regular), .foregroundColor: textColor])
+            } else {
+                xiaohe = scheme == 1 && !englishMode && hintStyle != 2
+                var mainSize: CGFloat = 22
+                if xiaohe { mainSize = hintStyle == 0 ? 19 : 20 }
+                k.main.string = NSAttributedString(string: letterDisplay(k), attributes: [.font: UIFont.systemFont(ofSize: mainSize, weight: .regular), .foregroundColor: textColor])
+                // initial identity (sh / ch / zh) sits in the top-left corner, clear of the swipe symbol
+                if xiaohe && hintStyle == 0, let ini = XiaoheHints.initials[k.letter] {
+                    k.tag.isHidden = false
+                    k.tag.string = NSAttributedString(string: ini, attributes: [.font: UIFont.systemFont(ofSize: 9.5, weight: .semibold), .foregroundColor: t.accent])
+                }
+                // finals mnemonic
+                if xiaohe, let finals = XiaoheHints.finals[k.letter] {
+                    k.hint.isHidden = false
+                    let color = t.text.withAlphaComponent(0.6)
+                    if hintStyle == 0 && finals.count == 2 {
+                        let s = finals[0] + "\n" + finals[1]
+                        let f = fitFont(finals.max(by: { $0.count < $1.count })!, size: 8, weight: .regular, maxWidth: w - 6, minSize: 6)
+                        let ps = NSMutableParagraphStyle(); ps.alignment = .center; ps.lineSpacing = -1.5; ps.maximumLineHeight = f.pointSize + 1
+                        k.hint.string = NSAttributedString(string: s, attributes: [.font: f, .foregroundColor: color, .paragraphStyle: ps])
+                    } else {
+                        let s = finals.joined(separator: "/")
+                        let f = fitFont(s, size: hintStyle == 0 ? 9 : 8.5, weight: .regular, maxWidth: w - 6, minSize: 6)
+                        let ps = NSMutableParagraphStyle(); ps.alignment = .center
+                        k.hint.string = NSAttributedString(string: s, attributes: [.font: f, .foregroundColor: color, .paragraphStyle: ps])
+                    }
                 }
             }
-            // corner hint (digit / punctuation)
+            // swipe-up symbol (digit / punctuation), shown in every scheme
             if swipeEnabled, let sw = swipeText(for: k) {
-                let digitOnly = xiaohe && hintStyle == 0
-                let isDigit = sw.unicodeScalars.first.map { $0.value >= 48 && $0.value <= 57 } ?? false
-                if !digitOnly || isDigit {
-                    k.corner.isHidden = false
-                    k.corner.string = NSAttributedString(string: sw, attributes: [.font: UIFont.systemFont(ofSize: 9, weight: .regular), .foregroundColor: t.text.withAlphaComponent(digitOnly ? 0.32 : 0.42)])
-                }
+                k.corner.isHidden = false
+                k.corner.string = NSAttributedString(string: sw, attributes: [.font: UIFont.systemFont(ofSize: 9, weight: .regular), .foregroundColor: t.text.withAlphaComponent(0.45)])
             }
         case .space:
             k.main.string = NSAttributedString(string: k.title, attributes: [.font: UIFont.systemFont(ofSize: 15, weight: .regular), .foregroundColor: t.text.withAlphaComponent(0.75)])
         case .returnKey:
             k.main.string = NSAttributedString(string: k.title, attributes: [.font: UIFont.systemFont(ofSize: 16, weight: .medium), .foregroundColor: textColor])
         case .cnEn:
-            k.main.string = NSAttributedString(string: k.title, attributes: [.font: UIFont.systemFont(ofSize: 17, weight: .medium), .foregroundColor: textColor])
+            // "中/英" with the active language emphasised
+            let attr = NSMutableAttributedString()
+            let strong: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 17, weight: .semibold), .foregroundColor: textColor]
+            let weak: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 12, weight: .regular), .foregroundColor: t.text.withAlphaComponent(0.55)]
+            attr.append(NSAttributedString(string: "中", attributes: englishMode ? weak : strong))
+            attr.append(NSAttributedString(string: "/", attributes: weak))
+            attr.append(NSAttributedString(string: "英", attributes: englishMode ? strong : weak))
+            k.main.string = attr
         case .insert:
             k.main.string = NSAttributedString(string: k.title, attributes: [.font: UIFont.systemFont(ofSize: k.isFunction ? 20 : 24, weight: .regular), .foregroundColor: textColor])
         default:
@@ -498,23 +515,33 @@ final class KeyboardCanvas: UIView {
         }
     }
 
-    /// Swipe-up symbols per letter (index = letter - 'a'), built once.
-    private static let swipeCN: [String] = buildSwipeTable(punct: ["z": "，", "x": "。", "c": "？", "v": "！", "b": "、", "n": "：", "m": "；"])
-    private static let swipeEN: [String] = buildSwipeTable(punct: ["z": ",", "x": ".", "c": "?", "v": "!", "b": "'", "n": ":", "m": ";"])
+    /// Swipe-up symbols per letter (index = letter - 'a'), built once. Same layout for both schemes.
+    private static let swipeCN: [String] = buildSwipeTable(overrides: [
+        "a": "-", "s": "/", "d": "：", "f": "；", "g": "（", "h": "）", "j": "～", "k": "“", "l": "”",
+        "z": "@", "x": "·", "c": "#", "v": "、", "b": "？", "n": "！", "m": "…"])
+    private static let swipeEN: [String] = buildSwipeTable(overrides: [
+        "a": "-", "s": "/", "d": ":", "f": ";", "g": "(", "h": ")", "j": "~", "k": "\"", "l": "\"",
+        "z": "@", "x": ".", "c": "#", "v": "`", "b": "?", "n": "!", "m": "…"])
 
-    private static func buildSwipeTable(punct: [Character: String]) -> [String] {
-        let fixed: [Character: String] = ["q": "1", "w": "2", "e": "3", "r": "4", "t": "5", "y": "6", "u": "7", "i": "8", "o": "9", "p": "0",
-                                          "a": "@", "s": "#", "d": "$", "f": "%", "g": "&", "h": "*", "j": "-", "k": "+", "l": "="]
+    private static func buildSwipeTable(overrides: [Character: String]) -> [String] {
+        let digits: [Character: String] = ["q": "1", "w": "2", "e": "3", "r": "4", "t": "5", "y": "6", "u": "7", "i": "8", "o": "9", "p": "0"]
         return (0..<26).map { i -> String in
             let ch = Character(UnicodeScalar(UInt8(97 + i)))
-            return fixed[ch] ?? punct[ch] ?? ""
+            return digits[ch] ?? overrides[ch] ?? ""
         }
     }
 
     private func swipeText(for k: KeyDef) -> String? {
-        guard case .letter = k.action, k.letter >= 97, k.letter <= 122 else { return nil }
-        let t = (englishMode ? KeyboardCanvas.swipeEN : KeyboardCanvas.swipeCN)[Int(k.letter) - 97]
-        return t.isEmpty ? nil : t
+        switch k.action {
+        case .punct:
+            return englishMode ? "." : "。"
+        case .letter:
+            guard k.letter >= 97, k.letter <= 122 else { return nil }
+            let t = (englishMode ? KeyboardCanvas.swipeEN : KeyboardCanvas.swipeCN)[Int(k.letter) - 97]
+            return t.isEmpty ? nil : t
+        default:
+            return nil
+        }
     }
 
     private func layoutKeyLayers(_ k: KeyDef) {
@@ -538,8 +565,20 @@ final class KeyboardCanvas: UIView {
             } else {
                 k.main.frame = CGRect(x: f.minX, y: f.midY - 14, width: f.width, height: 28)
             }
-            k.corner.frame = CGRect(x: f.maxX - 14, y: f.minY + 2, width: 12, height: 12)
-            k.corner.alignmentMode = .right
+            if xiaohe {
+                // initial identity top-left, swipe symbol top-right
+                k.corner.frame = CGRect(x: f.maxX - 14, y: f.minY + 1.5, width: 12, height: 12)
+                k.corner.alignmentMode = .right
+                k.tag.frame = CGRect(x: f.minX + 3.5, y: f.minY + 2, width: 18, height: 12)
+                k.tag.alignmentMode = .left
+            } else {
+                k.corner.frame = CGRect(x: f.minX, y: f.minY + 1.5, width: f.width, height: 12)
+                k.corner.alignmentMode = .center
+            }
+        case .punct:
+            k.main.frame = CGRect(x: f.minX, y: f.midY - 11, width: f.width, height: 28)
+            k.corner.frame = CGRect(x: f.minX, y: f.minY + 1.5, width: f.width, height: 12)
+            k.corner.alignmentMode = .center
         case .space, .returnKey, .cnEn, .insert:
             let h: CGFloat = 28
             k.main.frame = CGRect(x: f.minX, y: f.midY - h / 2 + 1, width: f.width, height: h)
@@ -709,6 +748,11 @@ final class KeyboardCanvas: UIView {
                     }
                     tracks[i].stroke = stroke
                 }
+            case .punct:
+                if swipeEnabled, let sw = swipeText(for: key), -dy > 18, -dy > abs(dx) {
+                    tracks[i].state = .swipeUp
+                    if bubbleEnabled { withoutAnimation { showBubble(tracks[i].key, text: sw) } }
+                }
             case .space:
                 if abs(dx) > 14 {
                     tracks[i].state = .spaceDrag
@@ -719,9 +763,11 @@ final class KeyboardCanvas: UIView {
                 break
             }
         case .swipeUp:
-            if -dy < 8, case .letter = key.action {
+            if -dy < 8 {
                 tracks[i].state = .pending
-                withoutAnimation { if bubbleEnabled { showBubble(tracks[i].key, text: letterDisplay(key)) } }
+                withoutAnimation {
+                    if bubbleEnabled, case .letter = key.action { showBubble(tracks[i].key, text: letterDisplay(key)) } else { hideBubble() }
+                }
             }
         case .spaceDrag:
             let step: CGFloat = 11 / cursorSensitivity
@@ -774,10 +820,11 @@ final class KeyboardCanvas: UIView {
         case .letter(let c):
             delegate?.canvasLetter(c, stroke: tr.stroke, uppercase: shiftState != .off)
         case .space: delegate?.canvasSpace()
+        case .punct: delegate?.canvasInsert(englishMode ? "," : "，")
         case .returnKey: delegate?.canvasReturn()
         case .shift: delegate?.canvasShift()
         case .insert(let s): delegate?.canvasInsert(s)
-        case .numbers, .letters, .symbols, .cnEn, .oneHandToggle: delegate?.canvasAction(key.action)
+        case .numbers, .letters, .symbols, .cnEn, .oneHandToggle, .separator, .emoji: delegate?.canvasAction(key.action)
         default: break
         }
     }
