@@ -18,12 +18,21 @@
       "tintColor": "3D7BEA",
       "category": "utilities",
       "screenshotURLs": [],
-      "version": "1.0.13",
-      "versionDate": "2026-11-28T15:45:42Z",
-      "versionDescription": "构建 #13 · 提交 50f3e6c: Keyboard layout per reference: swipe-up punctuation for all schemes, 分词 key, emoji and comma keys, 中/英 label",
-      "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.13/CustomIME.ipa",
-      "size": 11958455,
+      "version": "1.0.14",
+      "versionDate": "2026-11-28T15:48:07Z",
+      "versionDescription": "构建 #14 · 提交 acac81e: Fix overlapping keycap text: adaptive xiaohe metrics from real key height; force self-sizing input view",
+      "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.14/CustomIME.ipa",
+      "size": 11958695,
       "versions": [
+        {
+          "version": "1.0.14",
+          "buildVersion": "14",
+          "date": "2026-11-28T15:48:07Z",
+          "localizedDescription": "构建 #14 · 提交 acac81e: Fix overlapping keycap text: adaptive xiaohe metrics from real key height; force self-sizing input view",
+          "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.14/CustomIME.ipa",
+          "size": 11958695,
+          "minOSVersion": "16.0"
+        },
         {
           "version": "1.0.13",
           "buildVersion": "13",
