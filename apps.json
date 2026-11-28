@@ -18,12 +18,21 @@
       "tintColor": "3D7BEA",
       "category": "utilities",
       "screenshotURLs": [],
-      "version": "1.0.10",
-      "versionDate": "2026-11-26T18:10:42Z",
-      "versionDescription": "构建 #10 · 提交 914e555: Request 120Hz: CADisableMinimumFrameDurationOnPhone + display link frame range",
-      "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.10/CustomIME.ipa",
-      "size": 11952573,
+      "version": "1.0.11",
+      "versionDate": "2026-11-28T13:15:12Z",
+      "versionDescription": "构建 #11 · 提交 21d4735: Polish: allocation-free touch path, cheaper candidate bridging and metrics",
+      "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.11/CustomIME.ipa",
+      "size": 11952417,
       "versions": [
+        {
+          "version": "1.0.11",
+          "buildVersion": "11",
+          "date": "2026-11-28T13:15:12Z",
+          "localizedDescription": "构建 #11 · 提交 21d4735: Polish: allocation-free touch path, cheaper candidate bridging and metrics",
+          "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.11/CustomIME.ipa",
+          "size": 11952417,
+          "minOSVersion": "16.0"
+        },
         {
           "version": "1.0.10",
           "buildVersion": "10",
