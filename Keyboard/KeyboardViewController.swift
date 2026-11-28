@@ -178,6 +178,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
 
     // MARK: sizing
 
+    private var heightStrategy = 0
+    private var heightReport = "未检测"
+    private var settlingHeight = false
+
     private func setupContainer() {
         container.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(container)
@@ -186,22 +190,32 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
             container.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             container.topAnchor.constraint(equalTo: view.topAnchor),
             container.bottomAnchor.constraint(equalTo: view.bottomAnchor)])
-        let ch = container.heightAnchor.constraint(equalToConstant: totalHeight())
-        ch.priority = UILayoutPriority(999)
-        ch.isActive = true
-        containerHeight = ch
         installHeightConstraint()
     }
 
-    /// The explicit height on the input view itself. Re-created each time the keyboard appears.
+    /// (Re)creates the explicit height constraints for the current strategy. Hosts differ in how they negotiate the
+    /// keyboard height, so the strategy escalates at run time until the system really gives the wanted height:
+    ///   0  priority 999, self-sizing on
+    ///   1  required priority
+    ///   2  required priority, self-sizing off
+    ///   3  required priority, self-sizing on + preferredContentSize
     private func installHeightConstraint() {
-        inputView?.allowsSelfSizing = true
-        (view as? UIInputView)?.allowsSelfSizing = true
-        if let old = heightConstraint { old.isActive = false }
-        let hc = view.heightAnchor.constraint(equalToConstant: totalHeight())
-        hc.priority = UILayoutPriority(999)
+        let selfSizing = heightStrategy != 2
+        inputView?.allowsSelfSizing = selfSizing
+        (view as? UIInputView)?.allowsSelfSizing = selfSizing
+        let priority = heightStrategy >= 1 ? UILayoutPriority.required : UILayoutPriority(999)
+        let h = totalHeight()
+        heightConstraint?.isActive = false
+        containerHeight?.isActive = false
+        let hc = view.heightAnchor.constraint(equalToConstant: h)
+        hc.priority = priority
         hc.isActive = true
+        let ch = container.heightAnchor.constraint(equalToConstant: h)
+        ch.priority = priority
+        ch.isActive = true
         heightConstraint = hc
+        containerHeight = ch
+        if heightStrategy >= 3 { preferredContentSize = CGSize(width: 0, height: h) }
     }
 
     /// Pushes the wanted height into both constraints and asks the system to re-measure.
@@ -209,6 +223,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         let h = totalHeight()
         if let hc = heightConstraint, abs(hc.constant - h) > 0.01 { hc.constant = h }
         if let ch = containerHeight, abs(ch.constant - h) > 0.01 { ch.constant = h }
+        if heightStrategy >= 3 { preferredContentSize = CGSize(width: 0, height: h) }
         view.invalidateIntrinsicContentSize()
         view.setNeedsLayout()
     }
@@ -219,16 +234,32 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         if off { applyHeight() }
     }
 
-    /// The system settles the final height a moment after appearing; check a few times and push back if it differs.
+    /// Checks what the system actually gave us and, if it is not the wanted height, escalates the strategy.
     private func verifyHeightSoon() {
-        for delay in [0.05, 0.25, 0.7, 1.5] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                guard let self = self, self.view.window != nil else { return }
-                if abs(self.view.bounds.height - self.totalHeight()) > 2 {
-                    self.applyHeight()
-                    self.view.superview?.setNeedsLayout()
-                    self.view.superview?.layoutIfNeeded()
-                }
+        guard !settlingHeight else { return }
+        settlingHeight = true
+        runHeightCheck(after: 0.4)
+    }
+
+    private func runHeightCheck(after delay: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self = self else { return }
+            guard self.view.window != nil else { self.settlingHeight = false; return }
+            let want = self.totalHeight()
+            let actual = self.view.bounds.height
+            if abs(actual - want) <= 2 {
+                self.heightReport = "策略\(self.heightStrategy)有效"
+                self.settlingHeight = false
+            } else if self.heightStrategy < 3 {
+                self.heightStrategy += 1
+                self.installHeightConstraint()
+                self.applyHeight()
+                self.view.superview?.setNeedsLayout()
+                self.view.superview?.layoutIfNeeded()
+                self.runHeightCheck(after: 0.35)
+            } else {
+                self.heightReport = "策略3仍无效，系统限制 实际\(Int(actual))/目标\(Int(want))"
+                self.settlingHeight = false
             }
         }
     }
@@ -250,7 +281,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
             }
         }
         let orient = isLandscape ? "横" : "竖"
-        return "高度 实际\(Int(view.bounds.height)) / 目标\(Int(totalHeight()))pt · 父视图\(Int(view.superview?.bounds.height ?? 0)) · \(orient)屏 宽\(Int(view.bounds.width)) · 约束[\(parts.joined(separator: " "))]"
+        return "高度 实际\(Int(view.bounds.height)) / 目标\(Int(totalHeight()))pt · 父视图\(Int(view.superview?.bounds.height ?? 0)) · \(orient)屏 宽\(Int(view.bounds.width)) · 约束[\(parts.joined(separator: " "))] · 策略\(heightStrategy) \(heightReport)"
     }
 
     /// Orientation comes from the size class, never from UIScreen / window bounds: inside a keyboard extension those
@@ -402,6 +433,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         SettingsStore.shared.update { $0.keyboardHeight = scale }
         liveHeightScale = nil
         applyHeight()
+        verifyHeightSoon()
     }
 
     // MARK: clipboard capsule
