@@ -18,12 +18,21 @@
       "tintColor": "3D7BEA",
       "category": "utilities",
       "screenshotURLs": [],
-      "version": "1.0.16",
-      "versionDate": "2026-11-28T16:30:18Z",
-      "versionDescription": "构建 #16 · 提交 8c540f5: Fix short keyboard in some hosts: orientation from size class instead of UIScreen bounds",
-      "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.16/CustomIME.ipa",
-      "size": 11959951,
+      "version": "1.0.17",
+      "versionDate": "2026-11-28T17:15:47Z",
+      "versionDescription": "构建 #17 · 提交 38c4410: Live keyboard height drag handle, width-based orientation, self-sizing on UIInputView, height diagnostics",
+      "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.17/CustomIME.ipa",
+      "size": 11962896,
       "versions": [
+        {
+          "version": "1.0.17",
+          "buildVersion": "17",
+          "date": "2026-11-28T17:15:47Z",
+          "localizedDescription": "构建 #17 · 提交 38c4410: Live keyboard height drag handle, width-based orientation, self-sizing on UIInputView, height diagnostics",
+          "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.17/CustomIME.ipa",
+          "size": 11962896,
+          "minOSVersion": "16.0"
+        },
         {
           "version": "1.0.16",
           "buildVersion": "16",
