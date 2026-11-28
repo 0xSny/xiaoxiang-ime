@@ -18,12 +18,21 @@
       "tintColor": "3D7BEA",
       "category": "utilities",
       "screenshotURLs": [],
-      "version": "1.0.17",
-      "versionDate": "2026-11-28T17:15:47Z",
-      "versionDescription": "构建 #17 · 提交 38c4410: Live keyboard height drag handle, width-based orientation, self-sizing on UIInputView, height diagnostics",
-      "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.17/CustomIME.ipa",
-      "size": 11962896,
+      "version": "1.0.18",
+      "versionDate": "2026-11-28T17:25:09Z",
+      "versionDescription": "构建 #18 · 提交 75166d2: Height: container-pinned layout, slider pinned in settings drawer with live preview, drop grip bar, richer height diagnostics",
+      "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.18/CustomIME.ipa",
+      "size": 11965270,
       "versions": [
+        {
+          "version": "1.0.18",
+          "buildVersion": "18",
+          "date": "2026-11-28T17:25:09Z",
+          "localizedDescription": "构建 #18 · 提交 75166d2: Height: container-pinned layout, slider pinned in settings drawer with live preview, drop grip bar, richer height diagnostics",
+          "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.18/CustomIME.ipa",
+          "size": 11965270,
+          "minOSVersion": "16.0"
+        },
         {
           "version": "1.0.17",
           "buildVersion": "17",
@@ -121,15 +130,6 @@
           "localizedDescription": "构建 #6 · 提交 c8231fb: AppSource: lowercase pages host",
           "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.6/CustomIME.ipa",
           "size": 11945675,
-          "minOSVersion": "16.0"
-        },
-        {
-          "version": "1.0.5",
-          "buildVersion": "5",
-          "date": "2026-11-26T17:18:46Z",
-          "localizedDescription": "构建 #5 · 提交 e865894: Fix delete label",
-          "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.5/CustomIME.ipa",
-          "size": 11945673,
           "minOSVersion": "16.0"
         }
       ],
