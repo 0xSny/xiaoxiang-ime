@@ -18,12 +18,21 @@
       "tintColor": "3D7BEA",
       "category": "utilities",
       "screenshotURLs": [],
-      "version": "1.0.11",
-      "versionDate": "2026-11-28T13:15:12Z",
-      "versionDescription": "构建 #11 · 提交 21d4735: Polish: allocation-free touch path, cheaper candidate bridging and metrics",
-      "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.11/CustomIME.ipa",
-      "size": 11952417,
+      "version": "1.0.12",
+      "versionDate": "2026-11-28T13:21:33Z",
+      "versionDescription": "构建 #12 · 提交 a6b50f8: Ranking: loose z/c/s jianpin, demote initial-only junk, merge completions; latency: async audio start, no IPC on English keys",
+      "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.12/CustomIME.ipa",
+      "size": 11956654,
       "versions": [
+        {
+          "version": "1.0.12",
+          "buildVersion": "12",
+          "date": "2026-11-28T13:21:33Z",
+          "localizedDescription": "构建 #12 · 提交 a6b50f8: Ranking: loose z/c/s jianpin, demote initial-only junk, merge completions; latency: async audio start, no IPC on English keys",
+          "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.12/CustomIME.ipa",
+          "size": 11956654,
+          "minOSVersion": "16.0"
+        },
         {
           "version": "1.0.11",
           "buildVersion": "11",
