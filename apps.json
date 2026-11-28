@@ -18,12 +18,21 @@
       "tintColor": "3D7BEA",
       "category": "utilities",
       "screenshotURLs": [],
-      "version": "1.0.14",
-      "versionDate": "2026-11-28T15:48:07Z",
-      "versionDescription": "构建 #14 · 提交 acac81e: Fix overlapping keycap text: adaptive xiaohe metrics from real key height; force self-sizing input view",
-      "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.14/CustomIME.ipa",
-      "size": 11958695,
+      "version": "1.0.15",
+      "versionDate": "2026-11-28T15:53:08Z",
+      "versionDescription": "构建 #15 · 提交 cf39093: Keyboard height: reinstall constraint on every appearance and verify against system height",
+      "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.15/CustomIME.ipa",
+      "size": 11959781,
       "versions": [
+        {
+          "version": "1.0.15",
+          "buildVersion": "15",
+          "date": "2026-11-28T15:53:08Z",
+          "localizedDescription": "构建 #15 · 提交 cf39093: Keyboard height: reinstall constraint on every appearance and verify against system height",
+          "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.15/CustomIME.ipa",
+          "size": 11959781,
+          "minOSVersion": "16.0"
+        },
         {
           "version": "1.0.14",
           "buildVersion": "14",
