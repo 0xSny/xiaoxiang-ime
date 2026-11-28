@@ -18,12 +18,21 @@
       "tintColor": "3D7BEA",
       "category": "utilities",
       "screenshotURLs": [],
-      "version": "1.0.19",
-      "versionDate": "2026-11-28T19:27:11Z",
-      "versionDescription": "构建 #19 · 提交 2ee3865: Height: runtime strategy ladder (priority, self-sizing, preferredContentSize) verified against actual system height",
-      "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.19/CustomIME.ipa",
-      "size": 11964999,
+      "version": "1.0.20",
+      "versionDate": "2026-11-28T19:34:02Z",
+      "versionDescription": "构建 #20 · 提交 d0eefa3: Smooth candidate scrolling (content-layer scroll, stable slots, drag re-anchor), caret-jump detection, learning on partial commit, bubble hide race",
+      "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.20/CustomIME.ipa",
+      "size": 11965757,
       "versions": [
+        {
+          "version": "1.0.20",
+          "buildVersion": "20",
+          "date": "2026-11-28T19:34:02Z",
+          "localizedDescription": "构建 #20 · 提交 d0eefa3: Smooth candidate scrolling (content-layer scroll, stable slots, drag re-anchor), caret-jump detection, learning on partial commit, bubble hide race",
+          "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.20/CustomIME.ipa",
+          "size": 11965757,
+          "minOSVersion": "16.0"
+        },
         {
           "version": "1.0.19",
           "buildVersion": "19",
@@ -121,15 +130,6 @@
           "localizedDescription": "构建 #9 · 提交 99133c4: Fix ghosting while scrolling: no implicit content cross-dissolve, cache slot text",
           "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.9/CustomIME.ipa",
           "size": 11952301,
-          "minOSVersion": "16.0"
-        },
-        {
-          "version": "1.0.8",
-          "buildVersion": "8",
-          "date": "2026-11-26T17:42:29Z",
-          "localizedDescription": "构建 #8 · 提交 10158b6: Fix palette static call",
-          "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.8/CustomIME.ipa",
-          "size": 11951655,
           "minOSVersion": "16.0"
         }
       ],
