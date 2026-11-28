@@ -70,12 +70,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         userMenu.addTarget(self, action: #selector(userMenuTapped), for: .touchUpInside)
         view.addSubview(userMenu)
 
-        // The single constraint that sizes the input view itself; every key is positioned with plain frame math.
-        let hc = NSLayoutConstraint(item: view as Any, attribute: .height, relatedBy: .equal, toItem: nil,
-                                    attribute: .notAnAttribute, multiplier: 1, constant: totalHeight())
-        hc.priority = UILayoutPriority(999)
-        view.addConstraint(hc)
-        heightConstraint = hc
+        installHeightConstraint()
 
         setupEngine()
         wireTopBar()
@@ -88,6 +83,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         super.viewWillAppear(animated)
         SettingsStore.shared.reload()
         settings = SettingsStore.shared.current
+        installHeightConstraint()
+        verifyHeightSoon()
         checkResetFlag()
         applySettings(initial: false)
         themes.refreshSettling(force: true)
@@ -98,6 +95,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        verifyHeightSoon()
         themes.refreshSettling()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             guard let self = self, !self.warmed else { return }
@@ -169,6 +167,37 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
     }
 
     // MARK: sizing
+
+    /// The single constraint that sizes the input view itself (every key is positioned with plain frame math).
+    /// It is (re)created whenever the keyboard appears: a constraint installed once in viewDidLoad can lose against
+    /// the system's own default height, which is what made the keyboard randomly come up short.
+    private func installHeightConstraint() {
+        if let old = heightConstraint { old.isActive = false; view.removeConstraint(old) }
+        let hc = view.heightAnchor.constraint(equalToConstant: totalHeight())
+        hc.priority = UILayoutPriority(999)
+        hc.isActive = true
+        heightConstraint = hc
+    }
+
+    /// The system settles the final height a moment after appearing; check a few times and fight back if it differs.
+    private func verifyHeightSoon() {
+        for delay in [0.05, 0.25, 0.7, 1.5] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self = self, self.view.window != nil else { return }
+                if abs(self.view.bounds.height - self.totalHeight()) > 2 {
+                    self.installHeightConstraint()
+                    self.view.superview?.setNeedsLayout()
+                    self.view.superview?.layoutIfNeeded()
+                    self.view.setNeedsLayout()
+                }
+            }
+        }
+    }
+
+    override func updateViewConstraints() {
+        super.updateViewConstraints()
+        if let hc = heightConstraint, abs(hc.constant - totalHeight()) > 0.5 { hc.constant = totalHeight() }
+    }
 
     private func totalHeight(forWidth w: CGFloat? = nil) -> CGFloat {
         let width = w ?? UIScreen.main.bounds.width
