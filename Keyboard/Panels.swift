@@ -348,7 +348,7 @@ final class CandidateGridView: UIView {
         }
         let font = UIFont.systemFont(ofSize: 20)
         let W = bounds.width
-        widths = filtered.map { max(52, ceil(($0.text as NSString).size(withAttributes: [.font: font]).width) + 26) }
+        widths = filtered.map { max(52, ceil(TextMetrics.width($0.text, font: font)) + 26) }
         rows.removeAll(keepingCapacity: true)
         var i = 0
         var y: CGFloat = 0

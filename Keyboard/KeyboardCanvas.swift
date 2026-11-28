@@ -498,16 +498,23 @@ final class KeyboardCanvas: UIView {
         }
     }
 
+    /// Swipe-up symbols per letter (index = letter - 'a'), built once.
+    private static let swipeCN: [String] = buildSwipeTable(punct: ["z": "，", "x": "。", "c": "？", "v": "！", "b": "、", "n": "：", "m": "；"])
+    private static let swipeEN: [String] = buildSwipeTable(punct: ["z": ",", "x": ".", "c": "?", "v": "!", "b": "'", "n": ":", "m": ";"])
+
+    private static func buildSwipeTable(punct: [Character: String]) -> [String] {
+        let fixed: [Character: String] = ["q": "1", "w": "2", "e": "3", "r": "4", "t": "5", "y": "6", "u": "7", "i": "8", "o": "9", "p": "0",
+                                          "a": "@", "s": "#", "d": "$", "f": "%", "g": "&", "h": "*", "j": "-", "k": "+", "l": "="]
+        return (0..<26).map { i -> String in
+            let ch = Character(UnicodeScalar(UInt8(97 + i)))
+            return fixed[ch] ?? punct[ch] ?? ""
+        }
+    }
+
     private func swipeText(for k: KeyDef) -> String? {
-        guard case .letter = k.action else { return nil }
-        let ch = Character(UnicodeScalar(k.letter))
-        let digits: [Character: String] = ["q": "1", "w": "2", "e": "3", "r": "4", "t": "5", "y": "6", "u": "7", "i": "8", "o": "9", "p": "0"]
-        if let d = digits[ch] { return d }
-        let common: [Character: String] = ["a": "@", "s": "#", "d": "$", "f": "%", "g": "&", "h": "*", "j": "-", "k": "+", "l": "="]
-        if let s = common[ch] { return s }
-        let cn: [Character: String] = ["z": "，", "x": "。", "c": "？", "v": "！", "b": "、", "n": "：", "m": "；"]
-        let en: [Character: String] = ["z": ",", "x": ".", "c": "?", "v": "!", "b": "'", "n": ":", "m": ";"]
-        return (englishMode ? en : cn)[ch]
+        guard case .letter = k.action, k.letter >= 97, k.letter <= 122 else { return nil }
+        let t = (englishMode ? KeyboardCanvas.swipeEN : KeyboardCanvas.swipeCN)[Int(k.letter) - 97]
+        return t.isEmpty ? nil : t
     }
 
     private func layoutKeyLayers(_ k: KeyDef) {
@@ -586,19 +593,17 @@ final class KeyboardCanvas: UIView {
             else if v > second.1 { third = second; second = (ki, v) }
             else if v > third.1 { third = (ki, v) }
         }
-        // probabilities relative to the best candidate
+        // probabilities relative to the best candidate (no heap allocation on the touch path)
         var n: UInt8 = 0
-        var cs: [UInt8] = [0, 0, 0]
-        var ps: [Float] = [0, 0, 0]
-        var sum: Float = 0
-        for (i, c) in [top, second, third].enumerated() where c.0 >= 0 && c.1 > top.1 - 6 {
-            cs[i] = keys[c.0].letter
-            ps[i] = exp(c.1 - top.1)
-            sum += ps[i]
-            n += 1
-        }
-        if n == 0 { cs[0] = kRef.letter; ps[0] = 1; sum = 1; n = 1 }
-        stroke = IMEKeyStroke(n: n, c: (CChar(cs[0]), CChar(cs[1]), CChar(cs[2])), p: (ps[0] / sum, ps[1] / sum, ps[2] / sum))
+        var c0: UInt8 = kRef.letter, c1: UInt8 = 0, c2: UInt8 = 0
+        var p0: Float = 1, p1: Float = 0, p2: Float = 0
+        if top.0 >= 0 { c0 = keys[top.0].letter; n = 1 }
+        if n == 1, second.0 >= 0, second.1 > top.1 - 6 { c1 = keys[second.0].letter; p1 = exp(second.1 - top.1); n = 2 }
+        if n == 2, third.0 >= 0, third.1 > top.1 - 6 { c2 = keys[third.0].letter; p2 = exp(third.1 - top.1); n = 3 }
+        if n == 0 { n = 1 }
+        let sum = p0 + p1 + p2
+        p0 /= sum; p1 /= sum; p2 /= sum
+        stroke = IMEKeyStroke(n: n, c: (CChar(c0), CChar(c1), CChar(c2)), p: (p0, p1, p2))
         return bestIdx
     }
 

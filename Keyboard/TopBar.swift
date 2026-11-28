@@ -81,6 +81,18 @@ final class KineticScroller: NSObject {
     deinit { link?.invalidate() }
 }
 
+/// CJK glyphs are monospaced, so their width is plain arithmetic; only mixed text is measured.
+enum TextMetrics {
+    static func width(_ s: String, font: UIFont) -> CGFloat {
+        var count = 0
+        for u in s.unicodeScalars {
+            if u.value < 0x2E80 { return (s as NSString).size(withAttributes: [.font: font]).width }
+            count += 1
+        }
+        return CGFloat(count) * font.pointSize
+    }
+}
+
 struct CandItem {
     var text: String
     var index: Int          // index inside the engine result, -1 for synthetic items (phrases)
@@ -186,7 +198,7 @@ final class TopBarView: UIView {
         xs.reserveCapacity(list.count + 1)
         let font = UIFont.systemFont(ofSize: fontSize)
         for it in list {
-            let w = (it.text as NSString).size(withAttributes: [.font: font]).width
+            let w = TextMetrics.width(it.text, font: font)
             xs.append(xs[xs.count - 1] + max(46, ceil(w) + 28))
         }
         let viewport = max(bounds.width - expandWidth, 1)

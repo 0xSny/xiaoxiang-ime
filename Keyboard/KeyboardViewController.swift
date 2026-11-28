@@ -387,7 +387,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         hideUserMenu()
         let g = CandidateGridView(frame: canvas.frame)
         g.apply(theme: theme)
-        g.setItems(candItems)
+        g.setItems(result.map { makeItems($0, limit: 160) } ?? candItems)
         g.onSelect = { [weak self] item in self?.select(item) }
         view.insertSubview(g, belowSubview: userMenu)
         candGrid = g
@@ -496,24 +496,37 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         }
     }
 
-    private func decoded(_ res: IMEResult) {
-        result = res
+    /// Bridges candidates lazily: only `limit` entries (plus the raw-letters entry) become Swift strings.
+    private func makeItems(_ res: IMEResult, limit: Int) -> [CandItem] {
         var items: [CandItem] = []
         let letters = String(typedLetters().map { Character(UnicodeScalar(UInt8($0))) })
         for p in settings.phrases where !p.code.isEmpty && p.code.lowercased() == letters {
             items.append(CandItem(text: p.text, index: -1, isUser: false, phrase: p.text, syllables: 0, chars: p.text.count))
         }
-        let n = min(res.count, 160)
-        items.reserveCapacity(n + items.count)
-        for i in 0..<n {
+        let total = res.count
+        let rawFlag = IMECandidateFlags.raw.rawValue
+        let userFlag = IMECandidateFlags.user.rawValue
+        items.reserveCapacity(min(total, limit) + items.count + 1)
+        var rawIndex = -1
+        for i in 0..<total {
             let flags = res.flags(at: i)
-            if flags & IMECandidateFlags.raw.rawValue != 0 && i != n - 1 { continue }
-            items.append(CandItem(text: res.text(at: i), index: i, isUser: flags & IMECandidateFlags.user.rawValue != 0,
-                                  phrase: nil, syllables: res.syllableCount(at: i), chars: res.characterCount(at: i)))
+            if flags & rawFlag != 0 { rawIndex = i; continue }
+            if items.count >= limit + (items.first?.phrase != nil ? 1 : 0) { continue }
+            items.append(CandItem(text: res.text(at: i), index: i, isUser: flags & userFlag != 0, phrase: nil,
+                                  syllables: res.syllableCount(at: i), chars: res.characterCount(at: i)))
         }
+        if rawIndex >= 0 {
+            items.append(CandItem(text: res.text(at: rawIndex), index: rawIndex, isUser: false, phrase: nil, syllables: 0, chars: 0))
+        }
+        return items
+    }
+
+    private func decoded(_ res: IMEResult) {
+        result = res
+        let items = makeItems(res, limit: 64)
         candItems = items
         topBar.setCandidates(items, resetScroll: true)
-        if let g = candGrid { g.setItems(items) }
+        if let g = candGrid { g.setItems(makeItems(res, limit: 160)) }
     }
 
     private func select(_ item: CandItem) {
