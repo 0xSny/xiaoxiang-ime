@@ -57,6 +57,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         view.isMultipleTouchEnabled = true
         // Without this the system sometimes imposes its own (smaller) keyboard height, squeezing the keys.
         inputView?.allowsSelfSizing = true
+        (view as? UIInputView)?.allowsSelfSizing = true
         view.backgroundColor = Theme.light.background
 
         view.addSubview(topBar)
@@ -180,6 +181,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
     /// It is (re)created whenever the keyboard appears: a constraint installed once in viewDidLoad can lose against
     /// the system's own default height, which is what made the keyboard randomly come up short.
     private func installHeightConstraint() {
+        inputView?.allowsSelfSizing = true
+        (view as? UIInputView)?.allowsSelfSizing = true
         if let old = heightConstraint { old.isActive = false; view.removeConstraint(old) }
         let hc = view.heightAnchor.constraint(equalToConstant: totalHeight())
         hc.priority = UILayoutPriority(999)
@@ -210,11 +213,17 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
     /// Orientation comes from the size class, never from UIScreen / window bounds: inside a keyboard extension those
     /// are host-dependent (and the keyboard window is always wider than tall), which made some hosts get the
     /// short landscape height in portrait.
-    private var isLandscape: Bool { traitCollection.verticalSizeClass == .compact }
+    private var isLandscape: Bool {
+        // The keyboard spans the full screen width, so its own width is the one reliable orientation signal
+        // (iPhone portrait <= 440pt, landscape >= 568pt). Unknown (0) counts as portrait.
+        view.bounds.width > 500 && UIDevice.current.userInterfaceIdiom == .phone
+    }
+    private var liveHeightScale: Double?          // set while the user drags the height handle
+    private var gripGrab: CGFloat = 0
 
     private func totalHeight() -> CGFloat {
         let base: CGFloat = isLandscape ? 158 : 216
-        return 44 + (base * CGFloat(settings.keyboardHeight)).rounded()
+        return 44 + (base * CGFloat(liveHeightScale ?? settings.keyboardHeight)).rounded()
     }
 
     // MARK: engine
@@ -330,10 +339,36 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
             case .symbols: self.showGrid(PanelData.symbols())
             }
         }
+        topBar.onHeightDrag = { [weak self] phase, y in self?.handleHeightDrag(phase, y) }
         topBar.onCapsule = { [weak self] in self?.pasteFromClipboard() }
         topBar.onCapsuleClose = { [weak self] in
             self?.markClipboardSeen()
             self?.topBar.setCapsule(visible: false)
+        }
+    }
+
+    // MARK: live height drag
+
+    /// Dragging the grip at the top edge resizes the keyboard under the finger. The target height is the distance
+    /// from the keyboard's bottom edge to the finger, so it is stable however the layout lags behind.
+    private func handleHeightDrag(_ phase: TopBarView.DragPhase, _ y: CGFloat) {
+        switch phase {
+        case .began:
+            gripGrab = y
+            canvas.cancelAllTracks()
+            haptics.tick()
+        case .moved:
+            let desiredTotal = view.bounds.height - y + gripGrab
+            let base: CGFloat = isLandscape ? 158 : 216
+            liveHeightScale = Double(max(0.7, min(1.7, (desiredTotal - 44) / base)))
+            heightConstraint?.constant = totalHeight()
+            view.setNeedsLayout()
+        case .ended:
+            if let s = liveHeightScale {
+                SettingsStore.shared.update { $0.keyboardHeight = (s * 100).rounded() / 100 }
+            }
+            liveHeightScale = nil
+            haptics.tick()
         }
     }
 
@@ -412,6 +447,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         hideAllPanels()
         let q = QuickSettingsView(frame: canvas.frame)
         q.apply(theme: theme)
+        q.diagnostics = "键盘高度 实际 \(Int(view.bounds.height))pt / 目标 \(Int(totalHeight()))pt · \(isLandscape ? "横屏" : "竖屏") · 宽 \(Int(view.bounds.width))pt · 提示：拖动键盘顶部小横条可实时调高"
         q.reload()
         q.onClose = { [weak self] in self?.hideAllPanels() }
         q.onClearLearned = { [weak self] in self?.engine?.resetUserData() }

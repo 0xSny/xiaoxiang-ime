@@ -16,6 +16,7 @@ final class QuickSettingsView: UIScrollView {
     private var rows: [Row] = []
     private var theme = Theme.light
     private let status = UILabel()
+    var diagnostics = ""
     private let closeButton = UIButton(type: .system)
 
     private let scheme = UISegmentedControl(items: ["全拼", "小鹤双拼"])
@@ -35,8 +36,8 @@ final class QuickSettingsView: UIScrollView {
         alwaysBounceVertical = true
         showsVerticalScrollIndicator = false
         delaysContentTouches = false
-        height.minimumValue = 0.85
-        height.maximumValue = 1.25
+        height.minimumValue = 0.7
+        height.maximumValue = 1.7
 
         add("输入方案", scheme, 190)
         add("双拼键面助记", hint, 230)
@@ -58,6 +59,7 @@ final class QuickSettingsView: UIScrollView {
         closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
         addSubview(closeButton)
         status.font = UIFont.systemFont(ofSize: 12)
+        status.numberOfLines = 3
         status.textAlignment = .center
         addSubview(status)
 
@@ -103,7 +105,8 @@ final class QuickSettingsView: UIScrollView {
         hint.isEnabled = s.scheme == 1
         clearArmed = false
         clear.setTitle("清空自学习词库", for: .normal)
-        status.text = SettingsStore.shared.hasSharedContainer ? "已启用共享容器：宿主 App 与键盘设置自动同步" : "沙盒隔离模式：请在此处直接修改设置"
+        let mode = SettingsStore.shared.hasSharedContainer ? "已启用共享容器：宿主 App 与键盘设置自动同步" : "沙盒隔离模式：请在此处直接修改设置"
+        status.text = diagnostics.isEmpty ? mode : mode + "\n" + diagnostics
     }
 
     override func layoutSubviews() {
@@ -122,8 +125,8 @@ final class QuickSettingsView: UIScrollView {
             }
             y += r.height
         }
-        status.frame = CGRect(x: 10, y: y + 4, width: W - 20, height: 18)
-        contentSize = CGSize(width: W, height: y + 34)
+        status.frame = CGRect(x: 10, y: y + 4, width: W - 20, height: 50)
+        contentSize = CGSize(width: W, height: y + 66)
     }
 
     @objc private func changed() {

@@ -113,6 +113,13 @@ final class TopBarView: UIView {
     var onCapsule: (() -> Void)?
     var onCapsuleClose: (() -> Void)?
 
+    enum DragPhase { case began, moved, ended }
+    /// Live keyboard-height drag: reports the finger's y in this view's coordinates.
+    var onHeightDrag: ((DragPhase, CGFloat) -> Void)?
+    private var heightDragging = false
+    private let grip = CALayer()
+    private let gripZone: CGFloat = 13
+
     private(set) var items: [CandItem] = []
     private var xs: [CGFloat] = [0]       // cumulative boundaries; item i spans xs[i]..<xs[i+1]
     private var theme = Theme.light
@@ -151,6 +158,9 @@ final class TopBarView: UIView {
         capsuleText.alignmentMode = .center
         capsuleText.actions = ["string": NSNull(), "frame": NSNull(), "position": NSNull(), "bounds": NSNull(), "hidden": NSNull()]
         layer.addSublayer(capsuleText)
+        grip.cornerRadius = 2
+        grip.actions = ["frame": NSNull(), "position": NSNull(), "bounds": NSNull(), "backgroundColor": NSNull()]
+        layer.addSublayer(grip)
         capsule.cornerRadius = 14
         capsule.cornerCurve = .continuous
         scroller.onChange = { [weak self] in self?.updateVisible() }
@@ -165,6 +175,7 @@ final class TopBarView: UIView {
         theme = t
         withoutAnimation {
             bottomLine.backgroundColor = UIColor.clear.cgColor
+            grip.backgroundColor = t.subText.withAlphaComponent(0.32).cgColor
             capsule.backgroundColor = t.accent.withAlphaComponent(0.14).cgColor
             capsuleText.foregroundColor = t.accent.cgColor
             refreshIcons()
@@ -242,6 +253,7 @@ final class TopBarView: UIView {
 
     private func layoutFixed() {
         let h = bounds.height, w = bounds.width
+        grip.frame = CGRect(x: (w - 36) / 2, y: 3, width: 36, height: 4)
         for (i, l) in iconLayers.enumerated() {
             l.isHidden = composing
             l.frame = CGRect(x: 6 + CGFloat(i) * 46, y: 0, width: 44, height: h)
@@ -330,6 +342,12 @@ final class TopBarView: UIView {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let t = touches.first else { return }
         let p = t.location(in: self)
+        if p.y < gripZone {                       // grab the handle: drag to resize the keyboard live
+            heightDragging = true
+            longTimer?.cancel()
+            onHeightDrag?(.began, p.y)
+            return
+        }
         downPoint = p
         longFired = false
         downIndex = -1
@@ -355,6 +373,10 @@ final class TopBarView: UIView {
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if heightDragging, let t = touches.first {
+            onHeightDrag?(.moved, t.location(in: self).y)
+            return
+        }
         guard composing, let t = touches.first, downIndex >= 0 || scroller.dragging else { return }
         if scroller.move(t.location(in: self).x) { longTimer?.cancel() }
     }
@@ -363,6 +385,11 @@ final class TopBarView: UIView {
         longTimer?.cancel()
         guard let t = touches.first else { return }
         let p = t.location(in: self)
+        if heightDragging {
+            heightDragging = false
+            onHeightDrag?(.ended, p.y)
+            return
+        }
         if composing {
             if p.x >= bounds.width - expandWidth && downPoint.x >= bounds.width - expandWidth {
                 onExpand?()
@@ -388,6 +415,11 @@ final class TopBarView: UIView {
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if heightDragging {
+            heightDragging = false
+            onHeightDrag?(.ended, touches.first?.location(in: self).y ?? 0)
+            return
+        }
         longTimer?.cancel()
         scroller.end()
     }

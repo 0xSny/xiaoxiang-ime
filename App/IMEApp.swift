@@ -105,7 +105,7 @@ struct ContentView: View {
                 Section("布局与尺寸") {
                     HStack {
                         Text("键盘高度")
-                        Slider(value: $model.s.keyboardHeight, in: 0.85...1.25)
+                        Slider(value: $model.s.keyboardHeight, in: 0.7...1.7)
                         Button("默认") { model.s.keyboardHeight = 1.0 }.buttonStyle(.borderless)
                     }
                     Picker("单手模式", selection: $model.s.oneHand) {
