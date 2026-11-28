@@ -10,6 +10,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
     private var quickPanel: QuickSettingsView?
     private let userMenu = UIButton(type: .system)
     private var heightConstraint: NSLayoutConstraint?
+    private var containerHeight: NSLayoutConstraint?
+    /// Everything lives in this container, pinned to the input view and given the same explicit height, so the system
+    /// can derive the keyboard height from the constraint chain as well as from the root constraint.
+    private let container = UIView()
 
     // MARK: engine & services
     private var engine: IMEEngine?
@@ -60,16 +64,17 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         (view as? UIInputView)?.allowsSelfSizing = true
         view.backgroundColor = Theme.light.background
 
-        view.addSubview(topBar)
-        view.addSubview(canvas)
+        setupContainer()
+        container.addSubview(topBar)
+        container.addSubview(canvas)
         canvas.delegate = self
-        canvas.bubbleHost = view
+        canvas.bubbleHost = container
         userMenu.isHidden = true
         userMenu.titleLabel?.font = UIFont.systemFont(ofSize: 14, weight: .medium)
         userMenu.layer.cornerRadius = 8
         userMenu.layer.cornerCurve = .continuous
         userMenu.addTarget(self, action: #selector(userMenuTapped), for: .touchUpInside)
-        view.addSubview(userMenu)
+        container.addSubview(userMenu)
 
         installHeightConstraint()
 
@@ -85,6 +90,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         SettingsStore.shared.reload()
         settings = SettingsStore.shared.current
         installHeightConstraint()
+        applyHeight()
         verifyHeightSoon()
         checkResetFlag()
         applySettings(initial: false)
@@ -122,9 +128,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        let want = totalHeight()
-        if let hc = heightConstraint, abs(hc.constant - want) > 0.5 { hc.constant = want }
-        let W = view.bounds.width, H = view.bounds.height
+        applyHeightIfNeeded()
+        let W = container.bounds.width, H = container.bounds.height
         let barH: CGFloat = 44
         topBar.frame = CGRect(x: 0, y: 0, width: W, height: barH)
         let area = CGRect(x: 0, y: barH, width: W, height: max(H - barH, 1))
@@ -138,17 +143,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         super.viewWillTransition(to: size, with: coordinator)
         coordinator.animate(alongsideTransition: nil) { [weak self] _ in
             guard let self = self else { return }
-            self.heightConstraint?.constant = self.totalHeight()
-            self.view.setNeedsLayout()
+            self.applyHeight()
         }
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
-        if let hc = heightConstraint, abs(hc.constant - totalHeight()) > 0.5 {
-            hc.constant = totalHeight()
-            view.setNeedsLayout()
-        }
+        applyHeightIfNeeded()
         themes.refreshSettling()
     }
 
@@ -177,29 +178,56 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
 
     // MARK: sizing
 
-    /// The single constraint that sizes the input view itself (every key is positioned with plain frame math).
-    /// It is (re)created whenever the keyboard appears: a constraint installed once in viewDidLoad can lose against
-    /// the system's own default height, which is what made the keyboard randomly come up short.
+    private func setupContainer() {
+        container.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(container)
+        NSLayoutConstraint.activate([
+            container.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            container.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            container.topAnchor.constraint(equalTo: view.topAnchor),
+            container.bottomAnchor.constraint(equalTo: view.bottomAnchor)])
+        let ch = container.heightAnchor.constraint(equalToConstant: totalHeight())
+        ch.priority = UILayoutPriority(999)
+        ch.isActive = true
+        containerHeight = ch
+        installHeightConstraint()
+    }
+
+    /// The explicit height on the input view itself. Re-created each time the keyboard appears.
     private func installHeightConstraint() {
         inputView?.allowsSelfSizing = true
         (view as? UIInputView)?.allowsSelfSizing = true
-        if let old = heightConstraint { old.isActive = false; view.removeConstraint(old) }
+        if let old = heightConstraint { old.isActive = false }
         let hc = view.heightAnchor.constraint(equalToConstant: totalHeight())
         hc.priority = UILayoutPriority(999)
         hc.isActive = true
         heightConstraint = hc
     }
 
-    /// The system settles the final height a moment after appearing; check a few times and fight back if it differs.
+    /// Pushes the wanted height into both constraints and asks the system to re-measure.
+    private func applyHeight() {
+        let h = totalHeight()
+        if let hc = heightConstraint, abs(hc.constant - h) > 0.01 { hc.constant = h }
+        if let ch = containerHeight, abs(ch.constant - h) > 0.01 { ch.constant = h }
+        view.invalidateIntrinsicContentSize()
+        view.setNeedsLayout()
+    }
+
+    private func applyHeightIfNeeded() {
+        let h = totalHeight()
+        let off = abs((heightConstraint?.constant ?? h) - h) > 0.5 || abs((containerHeight?.constant ?? h) - h) > 0.5
+        if off { applyHeight() }
+    }
+
+    /// The system settles the final height a moment after appearing; check a few times and push back if it differs.
     private func verifyHeightSoon() {
         for delay in [0.05, 0.25, 0.7, 1.5] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 guard let self = self, self.view.window != nil else { return }
                 if abs(self.view.bounds.height - self.totalHeight()) > 2 {
-                    self.installHeightConstraint()
+                    self.applyHeight()
                     self.view.superview?.setNeedsLayout()
                     self.view.superview?.layoutIfNeeded()
-                    self.view.setNeedsLayout()
                 }
             }
         }
@@ -207,7 +235,22 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
 
     override func updateViewConstraints() {
         super.updateViewConstraints()
-        if let hc = heightConstraint, abs(hc.constant - totalHeight()) > 0.5 { hc.constant = totalHeight() }
+        applyHeightIfNeeded()
+    }
+
+    /// One-line facts about what the system actually gave us, shown in the settings drawer.
+    private func heightDiagnostics() -> String {
+        var parts: [String] = []
+        for c in view.constraints where c.firstAttribute == .height {
+            parts.append("\(Int(c.constant))@\(Int(c.priority.rawValue))")
+        }
+        if let sv = view.superview {
+            for c in sv.constraints where c.firstAttribute == .height && (c.firstItem as? UIView) === view {
+                parts.append("宿主\(Int(c.constant))@\(Int(c.priority.rawValue))")
+            }
+        }
+        let orient = isLandscape ? "横" : "竖"
+        return "高度 实际\(Int(view.bounds.height)) / 目标\(Int(totalHeight()))pt · 父视图\(Int(view.superview?.bounds.height ?? 0)) · \(orient)屏 宽\(Int(view.bounds.width)) · 约束[\(parts.joined(separator: " "))]"
     }
 
     /// Orientation comes from the size class, never from UIScreen / window bounds: inside a keyboard extension those
@@ -219,7 +262,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         view.bounds.width > 500 && UIDevice.current.userInterfaceIdiom == .phone
     }
     private var liveHeightScale: Double?          // set while the user drags the height handle
-    private var gripGrab: CGFloat = 0
 
     private func totalHeight() -> CGFloat {
         let base: CGFloat = isLandscape ? 158 : 216
@@ -280,7 +322,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         clicker.enabled = settings.soundOn
         clicker.volume = Float(settings.soundVolume)
         applyEngineSettings()
-        heightConstraint?.constant = totalHeight()
+        applyHeight()
         canvas.configure(layout: layout, scheme: settings.scheme, hintStyle: settings.hintStyle, swipeUp: settings.swipeUp,
                          oneHand: settings.oneHand, showGlobe: needsInputModeSwitchKey, english: englishMode,
                          bubble: settings.bubbleOn, spatial: settings.spatialSensitivity > 0.01,
@@ -295,6 +337,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         view.backgroundColor = t.background
+        container.backgroundColor = t.background
         canvas.apply(theme: t)
         topBar.apply(theme: t)
         gridPanel?.apply(theme: t)
@@ -339,7 +382,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
             case .symbols: self.showGrid(PanelData.symbols())
             }
         }
-        topBar.onHeightDrag = { [weak self] phase, y in self?.handleHeightDrag(phase, y) }
         topBar.onCapsule = { [weak self] in self?.pasteFromClipboard() }
         topBar.onCapsuleClose = { [weak self] in
             self?.markClipboardSeen()
@@ -347,29 +389,19 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         }
     }
 
-    // MARK: live height drag
+    // MARK: live height (driven by the slider pinned to the bottom of the settings drawer)
 
-    /// Dragging the grip at the top edge resizes the keyboard under the finger. The target height is the distance
-    /// from the keyboard's bottom edge to the finger, so it is stable however the layout lags behind.
-    private func handleHeightDrag(_ phase: TopBarView.DragPhase, _ y: CGFloat) {
-        switch phase {
-        case .began:
-            gripGrab = y
-            canvas.cancelAllTracks()
-            haptics.tick()
-        case .moved:
-            let desiredTotal = view.bounds.height - y + gripGrab
-            let base: CGFloat = isLandscape ? 158 : 216
-            liveHeightScale = Double(max(0.7, min(1.7, (desiredTotal - 44) / base)))
-            heightConstraint?.constant = totalHeight()
-            view.setNeedsLayout()
-        case .ended:
-            if let s = liveHeightScale {
-                SettingsStore.shared.update { $0.keyboardHeight = (s * 100).rounded() / 100 }
-            }
-            liveHeightScale = nil
-            haptics.tick()
-        }
+    private func previewHeight(_ scale: Double) {
+        liveHeightScale = scale
+        applyHeight()
+        view.layoutIfNeeded()
+    }
+
+    private func commitHeight(_ scale: Double) {
+        liveHeightScale = scale
+        SettingsStore.shared.update { $0.keyboardHeight = scale }
+        liveHeightScale = nil
+        applyHeight()
     }
 
     // MARK: clipboard capsule
@@ -430,7 +462,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
             self?.clicker.play(.key)
             self?.insertSymbolText(text)
         }
-        view.insertSubview(p, belowSubview: userMenu)
+        container.insertSubview(p, belowSubview: userMenu)
         gridPanel = p
     }
 
@@ -447,7 +479,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         hideAllPanels()
         let q = QuickSettingsView(frame: canvas.frame)
         q.apply(theme: theme)
-        q.diagnostics = "键盘高度 实际 \(Int(view.bounds.height))pt / 目标 \(Int(totalHeight()))pt · \(isLandscape ? "横屏" : "竖屏") · 宽 \(Int(view.bounds.width))pt · 提示：拖动键盘顶部小横条可实时调高"
+        q.diagnostics = heightDiagnostics()
+        q.onHeightPreview = { [weak self] v in self?.previewHeight(v) }
+        q.onHeightCommit = { [weak self] v in self?.commitHeight(v) }
         q.reload()
         q.onClose = { [weak self] in self?.hideAllPanels() }
         q.onClearLearned = { [weak self] in self?.engine?.resetUserData() }
@@ -458,7 +492,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
             if SettingsStore.shared.importSyncString(s) { return "已导入宿主 App 同步的设置与短语" }
             return "剪贴板中没有同步数据：请先在宿主 App 点「同步到键盘」"
         }
-        view.insertSubview(q, belowSubview: userMenu)
+        container.insertSubview(q, belowSubview: userMenu)
         quickPanel = q
     }
 
@@ -470,7 +504,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         g.apply(theme: theme)
         g.setItems(result.map { makeItems($0, limit: 160) } ?? candItems)
         g.onSelect = { [weak self] item in self?.select(item) }
-        view.insertSubview(g, belowSubview: userMenu)
+        container.insertSubview(g, belowSubview: userMenu)
         candGrid = g
     }
 
@@ -484,7 +518,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         userMenuItem = item
         userMenu.setTitle("删除 / 恢复默认词频", for: .normal)
         let w: CGFloat = 170, h: CGFloat = 36
-        let x = max(4, min(rect.midX - w / 2, view.bounds.width - w - 4))
+        let x = max(4, min(rect.midX - w / 2, container.bounds.width - w - 4))
         userMenu.frame = CGRect(x: x, y: topBar.frame.maxY + 4, width: w, height: h)
         userMenu.backgroundColor = theme.letterKey
         userMenu.layer.shadowColor = UIColor.black.cgColor
@@ -492,7 +526,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         userMenu.layer.shadowRadius = 4
         userMenu.layer.shadowOffset = CGSize(width: 0, height: 2)
         userMenu.isHidden = false
-        view.bringSubviewToFront(userMenu)
+        container.bringSubviewToFront(userMenu)
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self] in self?.hideUserMenu() }
     }
 
