@@ -55,6 +55,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
     override func viewDidLoad() {
         super.viewDidLoad()
         view.isMultipleTouchEnabled = true
+        // Without this the system sometimes imposes its own (smaller) keyboard height, squeezing the keys.
+        inputView?.allowsSelfSizing = true
         view.backgroundColor = Theme.light.background
 
         view.addSubview(topBar)
@@ -121,6 +123,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        let want = totalHeight()
+        if let hc = heightConstraint, abs(hc.constant - want) > 0.5 { hc.constant = want }
         let W = view.bounds.width, H = view.bounds.height
         let barH: CGFloat = 44
         topBar.frame = CGRect(x: 0, y: 0, width: W, height: barH)

@@ -429,6 +429,18 @@ final class KeyboardCanvas: UIView {
         return out.cgImage
     }
 
+    /// Xiaohe mnemonic metrics derived from the real key height, so the letter and the finals never collide
+    /// whatever height the system finally gives the keyboard (landscape, host-imposed, user slider).
+    private func xiaoheMetrics(_ k: KeyDef) -> (main: CGFloat, twoLine: Bool) {
+        let kh = k.frame.height > 8 ? k.frame.height : 43
+        if hintStyle == 0 {
+            let m = max(14, min(18.5, kh * 0.40))
+            let two = (XiaoheHints.finals[k.letter]?.count ?? 0) == 2 && (kh - 4 - m * 1.15) >= 17.5
+            return (m, two)
+        }
+        return (max(14, min(20, kh * 0.46)), false)
+    }
+
     private func styleKey(_ k: KeyDef) {
         let t = theme
         let isLetterKey = !k.isFunction
@@ -458,7 +470,8 @@ final class KeyboardCanvas: UIView {
             } else {
                 xiaohe = scheme == 1 && !englishMode && hintStyle != 2
                 var mainSize: CGFloat = 22
-                if xiaohe { mainSize = hintStyle == 0 ? 19 : 20 }
+                let metrics = xiaoheMetrics(k)
+                if xiaohe { mainSize = metrics.main }
                 k.main.string = NSAttributedString(string: letterDisplay(k), attributes: [.font: UIFont.systemFont(ofSize: mainSize, weight: .regular), .foregroundColor: textColor])
                 // initial identity (sh / ch / zh) sits in the top-left corner, clear of the swipe symbol
                 if xiaohe && hintStyle == 0, let ini = XiaoheHints.initials[k.letter] {
@@ -469,7 +482,7 @@ final class KeyboardCanvas: UIView {
                 if xiaohe, let finals = XiaoheHints.finals[k.letter] {
                     k.hint.isHidden = false
                     let color = t.text.withAlphaComponent(0.6)
-                    if hintStyle == 0 && finals.count == 2 {
+                    if metrics.twoLine {
                         let s = finals[0] + "\n" + finals[1]
                         let f = fitFont(finals.max(by: { $0.count < $1.count })!, size: 8, weight: .regular, maxWidth: w - 6, minSize: 6)
                         let ps = NSMutableParagraphStyle(); ps.alignment = .center; ps.lineSpacing = -1.5; ps.maximumLineHeight = f.pointSize + 1
@@ -556,12 +569,10 @@ final class KeyboardCanvas: UIView {
         case .letter:
             let xiaohe = scheme == 1 && !englishMode && hintStyle != 2
             if xiaohe {
-                let two = hintStyle == 0 && (XiaoheHints.finals[k.letter]?.count ?? 0) == 2
-                let mainH: CGFloat = 22
-                let mainTop = f.minY + (hintStyle == 0 ? 3 : 4)
-                k.main.frame = CGRect(x: f.minX, y: mainTop, width: f.width, height: mainH)
-                let hintH: CGFloat = two ? 19 : 11
-                k.hint.frame = CGRect(x: f.minX + 1.5, y: f.maxY - hintH - (two ? 3 : 4), width: f.width - 3, height: hintH)
+                let m = xiaoheMetrics(k)
+                k.main.frame = CGRect(x: f.minX, y: f.minY + 2, width: f.width, height: m.main * 1.2)
+                let hintH: CGFloat = m.twoLine ? 18 : 11
+                k.hint.frame = CGRect(x: f.minX + 1.5, y: f.maxY - hintH - 2.5, width: f.width - 3, height: hintH)
             } else {
                 k.main.frame = CGRect(x: f.minX, y: f.midY - 14, width: f.width, height: 28)
             }
