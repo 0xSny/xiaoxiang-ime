@@ -162,17 +162,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
 
     override func selectionDidChange(_ textInput: UITextInput?) {
         guard composing else { return }
-        // Detect an external caret jump: the text before the cursor no longer ends with our preedit.
-        let expected = lastMarked
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) { [weak self] in
-            guard let self = self, self.composing else { return }
-            if CACurrentMediaTime() - self.lastEdit < 0.14 { return }
-            let before = self.textDocumentProxy.documentContextBeforeInput ?? ""
-            if !expected.isEmpty && !before.hasSuffix(expected) {
-                self.resetComposingState()
-                self.topBar.showToolbar()
-                self.hideCandidateGrid()
-            }
+        // Our own edits notify within milliseconds. A selection change that arrives long after our last edit is the
+        // user moving the caret (or the host rewriting the field): drop the stale preedit state. This does not depend
+        // on whether the host includes marked text in its context, which varies between apps.
+        if CACurrentMediaTime() - lastEdit > 0.45 {
+            resetComposingState()
+            topBar.showToolbar()
+            hideCandidateGrid()
         }
     }
 
@@ -708,8 +704,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         return isAsciiAlnum ? " " : ""
     }
 
-    private func finalizeCommit() {
-        let text = pendingText()
+    private func finalizeCommit(trailingRaw: String = "") {
+        let text = pendingText() + trailingRaw
         let learned = picks.map { $0.pick }
         clearMarked()
         textDocumentProxy.insertText(smartPrefix(for: text) + text)
@@ -740,28 +736,22 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
 
     private func flushComposingAsRaw() { if composing { commitRaw() } }
 
-    /// Commits the first candidate (space / punctuation while composing).
+    /// Commits the first candidate (space / punctuation while composing). Input the candidate does not cover is
+    /// committed as typed; everything that was picked still feeds the learner.
     private func commitFirstCandidate() {
-        if let first = candItems.first(where: { $0.phrase == nil }) ?? candItems.first, result != nil {
-            // keep selecting until the preedit is consumed
-            var guardCount = 0
-            var item = first
-            while composing && guardCount < 12 {
-                guardCount += 1
-                guard let res = result, let e = engine, let pick = e.pick(with: res, index: item.index) else { break }
-                if pick.isRaw { commitRaw(); return }
-                let consumed = max(1, min(pick.consumed, strokes.count))
-                let used = Array(strokes.prefix(consumed))
-                strokes.removeFirst(consumed)
-                picks.append((pick, used))
-                if strokes.isEmpty { finalizeCommit(); return }
-                // remainder: no decoded result for it yet -> commit it raw after the picked part
-                break
-            }
-            if composing { commitRaw() }
-        } else {
+        guard let first = candItems.first(where: { $0.phrase == nil }) ?? candItems.first, result != nil else {
             commitRaw()
+            return
         }
+        if first.phrase != nil { select(first); return }
+        guard let res = result, let e = engine, let pick = e.pick(with: res, index: first.index) else { commitRaw(); return }
+        if pick.isRaw { commitRaw(); return }
+        let consumed = max(1, min(pick.consumed, strokes.count))
+        let used = Array(strokes.prefix(consumed))
+        strokes.removeFirst(consumed)
+        picks.append((pick, used))
+        let rest = String(typedLetters().filter { $0 != 39 }.map { Character(UnicodeScalar(UInt8($0))) })
+        finalizeCommit(trailingRaw: rest)
     }
 
     // MARK: KeyboardCanvasDelegate

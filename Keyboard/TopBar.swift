@@ -34,7 +34,15 @@ final class KineticScroller: NSObject {
     @discardableResult
     func move(_ pos: CGFloat) -> Bool {
         if !dragging {
-            if abs(pos - startPos) > KineticScroller.slop { dragging = true } else { return false }
+            guard abs(pos - startPos) > KineticScroller.slop else { return false }
+            // start scrolling from the current position: no 8pt jump when the slop is crossed
+            dragging = true
+            startPos = pos
+            startOffset = offset
+            lastPos = pos
+            lastTime = CACurrentMediaTime()
+            velocity = 0
+            return true
         }
         let now = CACurrentMediaTime()
         let dt = max(now - lastTime, 0.001)
@@ -60,19 +68,19 @@ final class KineticScroller: NSObject {
     private func startInertia() {
         stopInertia()
         lastTick = CACurrentMediaTime()
-        let l = CADisplayLink(target: self, selector: #selector(tick))
+        let l = CADisplayLink(target: self, selector: #selector(tick(_:)))
         // ProMotion: ask for the full 120 Hz so inertial scrolling stays buttery.
         l.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
         l.add(to: .main, forMode: .common)
         link = l
     }
 
-    @objc private func tick() {
-        let now = CACurrentMediaTime()
-        let dt = CGFloat(min(now - lastTick, 0.05))
+    @objc private func tick(_ l: CADisplayLink) {
+        let now = l.timestamp
+        let dt = CGFloat(min(max(now - lastTick, 1.0 / 240.0), 0.034))
         lastTick = now
         offset += velocity * dt
-        velocity *= exp(-dt * 3.6)
+        velocity *= exp(-dt * 3.0)
         if offset <= minOffset { offset = minOffset; velocity = 0 }
         if offset >= maxOffset { offset = maxOffset; velocity = 0 }
         if abs(velocity) < 25 { stopInertia() }
@@ -123,6 +131,10 @@ final class TopBarView: UIView {
     private var textPool: [CATextLayer] = []
     private var slotItem: [Int] = []          // which candidate each pooled layer currently shows
     private var sepPool: [CALayer] = []
+    private let clip = CALayer()               // viewport (excludes the expand arrow)
+    private let content = CALayer()            // holds every candidate layer; scrolling only moves this layer
+    private let slotCap = 32
+    private var shownRange: Range<Int> = 0..<0
     private var iconLayers: [CALayer] = []
     private let expandIcon = CALayer()
     private let capsule = CALayer()
@@ -153,6 +165,12 @@ final class TopBarView: UIView {
         layer.addSublayer(capsuleText)
         capsule.cornerRadius = 14
         capsule.cornerCurve = .continuous
+        clip.masksToBounds = true
+        clip.actions = ["frame": NSNull(), "position": NSNull(), "bounds": NSNull(), "hidden": NSNull()]
+        content.anchorPoint = .zero
+        content.actions = ["frame": NSNull(), "position": NSNull(), "bounds": NSNull()]
+        layer.addSublayer(clip)
+        clip.addSublayer(content)
         scroller.onChange = { [weak self] in self?.updateVisible() }
         showToolbar()
     }
@@ -270,59 +288,83 @@ final class TopBarView: UIView {
 
     private func invalidateSlots() {
         slotItem = [Int](repeating: -1, count: textPool.count)
+        shownRange = 0..<0
+        for l in textPool { l.isHidden = true }
+        for l in sepPool { l.isHidden = true }
     }
 
-    /// Re-positions the pooled layers. Runs without implicit animations (a CATextLayer content swap would
-    /// otherwise cross-dissolve and leave a ghost image while scrolling) and only re-renders text whose
-    /// slot assignment actually changed.
+    private func ensurePool() {
+        guard textPool.isEmpty else { return }
+        for _ in 0..<slotCap {
+            let t = CATextLayer()
+            t.alignmentMode = .center
+            t.contentsScale = scale
+            t.isHidden = true
+            t.actions = ["string": NSNull(), "contents": NSNull(), "opacity": NSNull(), "frame": NSNull(), "position": NSNull(), "bounds": NSNull(), "hidden": NSNull()]
+            content.addSublayer(t)
+            textPool.append(t)
+            let sp = CALayer()
+            sp.isHidden = true
+            sp.actions = ["frame": NSNull(), "position": NSNull(), "bounds": NSNull(), "hidden": NSNull(), "backgroundColor": NSNull()]
+            content.addSublayer(sp)
+            sepPool.append(sp)
+            slotItem.append(-1)
+        }
+    }
+
+    /// Scrolling = moving ONE layer (a single property per frame). Candidate layers live in content coordinates and
+    /// are only (re)assigned when the visible window crosses an item boundary; slots are stable (index % capacity),
+    /// so a new item costs exactly one text render and nothing is re-rendered for items that merely move.
     private func updateVisible() {
         withoutAnimation { updateVisibleBody() }
     }
 
     private func updateVisibleBody() {
-        let viewport = max(bounds.width - expandWidth, 0)
-        guard composing, !items.isEmpty else {
-            for l in textPool { l.isHidden = true }
-            for l in sepPool { l.isHidden = true }
-            return
-        }
-        let off = scroller.offset
-        var i = firstVisible(off)
-        var slot = 0
         let h = bounds.height
-        let font = UIFont.systemFont(ofSize: fontSize)
-        while i < items.count && xs[i] - off < viewport {
-            while textPool.count <= slot {
-                let t = CATextLayer()
-                t.alignmentMode = .center
-                t.contentsScale = scale
-                t.actions = ["string": NSNull(), "contents": NSNull(), "opacity": NSNull(), "frame": NSNull(), "position": NSNull(), "bounds": NSNull(), "hidden": NSNull()]
-                textPool.append(t)
-                slotItem.append(-1)
-                layer.addSublayer(t)
-                let s = CALayer()
-                s.actions = ["frame": NSNull(), "position": NSNull(), "bounds": NSNull(), "hidden": NSNull(), "backgroundColor": NSNull()]
-                sepPool.append(s)
-                layer.addSublayer(s)
-            }
-            let it = items[i]
-            let t = textPool[slot]
-            let first = (i == 0)
-            let color = first ? theme.accent : (it.isUser ? theme.candidateText : theme.candidateText)
-            if slotItem[slot] != i {
-                slotItem[slot] = i
-                t.string = NSAttributedString(string: it.text, attributes: [.font: first ? UIFont.systemFont(ofSize: fontSize, weight: .medium) : font, .foregroundColor: color])
-            }
-            t.frame = CGRect(x: xs[i] - off, y: (h - 24) / 2, width: xs[i + 1] - xs[i], height: 24)
-            t.isHidden = false
-            let s = sepPool[slot]
-            s.backgroundColor = theme.separator.cgColor
-            s.frame = CGRect(x: xs[i + 1] - off - 0.5, y: h * 0.28, width: 1 / scale, height: h * 0.44)
-            s.isHidden = false
-            slot += 1
-            i += 1
+        let viewport = max(bounds.width - expandWidth, 0)
+        let active = composing && !items.isEmpty
+        clip.isHidden = !active
+        clip.frame = CGRect(x: 0, y: 0, width: viewport, height: h)
+        guard active else { return }
+        ensurePool()
+        let total = max(xs[xs.count - 1], 1)
+        if content.bounds.width != total || content.bounds.height != h { content.bounds = CGRect(x: 0, y: 0, width: total, height: h) }
+        let off = scroller.offset
+        content.position = CGPoint(x: -((off * scale).rounded() / scale), y: 0)
+
+        let margin: CGFloat = 180
+        let first = firstVisible(max(0, off - margin))
+        var last = first
+        while last < items.count && xs[last] < off + viewport + margin { last += 1 }
+        if last - first > slotCap { last = first + slotCap }
+        let range = first..<last
+        if range == shownRange { return }
+        shownRange = range
+
+        for slot in 0..<slotCap where slotItem[slot] >= 0 && !range.contains(slotItem[slot]) {
+            textPool[slot].isHidden = true
+            sepPool[slot].isHidden = true
+            slotItem[slot] = -1
         }
-        while slot < textPool.count { textPool[slot].isHidden = true; sepPool[slot].isHidden = true; slot += 1 }
+        let font = UIFont.systemFont(ofSize: fontSize)
+        let medium = UIFont.systemFont(ofSize: fontSize, weight: .medium)
+        for i in range {
+            let slot = i % slotCap
+            if slotItem[slot] == i { continue }
+            slotItem[slot] = i
+            let it = items[i]
+            let isFirst = (i == 0)
+            let t = textPool[slot]
+            t.contentsScale = scale
+            t.string = NSAttributedString(string: it.text, attributes: [.font: isFirst ? medium : font,
+                                                                         .foregroundColor: isFirst ? theme.accent : theme.candidateText])
+            t.frame = CGRect(x: xs[i], y: (h - 24) / 2, width: xs[i + 1] - xs[i], height: 24)
+            t.isHidden = false
+            let sp = sepPool[slot]
+            sp.backgroundColor = theme.separator.cgColor
+            sp.frame = CGRect(x: xs[i + 1] - 0.5, y: h * 0.28, width: 1 / scale, height: h * 0.44)
+            sp.isHidden = false
+        }
     }
 
     // MARK: touches (hot areas tile the whole bar; separators are purely visual)

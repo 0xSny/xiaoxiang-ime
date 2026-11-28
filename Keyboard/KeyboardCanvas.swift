@@ -141,6 +141,7 @@ final class KeyboardCanvas: UIView {
     private let bubbleLayer = CAShapeLayer()
     private let bubbleText = CATextLayer()
     private var bubbleKey = -1
+    private var bubbleSerial = 0          // bumps on every show; a pending delayed hide only applies to its own bubble
 
     private var priorBuf = [Float](repeating: 1, count: 26)
     private var needsRelayout = true
@@ -898,6 +899,7 @@ final class KeyboardCanvas: UIView {
     }
 
     private func showBubble(_ ki: Int, text: String) {
+        bubbleSerial += 1
         attachBubbleIfNeeded()
         let k = keys[ki]
         let host: UIView = bubbleHost ?? self
@@ -939,9 +941,10 @@ final class KeyboardCanvas: UIView {
         let elapsed = CACurrentMediaTime() - pressTimes[min(max(ki, 0), 63)]
         let remaining = 0.035 - elapsed
         if remaining <= 0 { hideBubble(); return }
+        let serial = bubbleSerial
         DispatchQueue.main.asyncAfter(deadline: .now() + remaining) { [weak self] in
-            guard let self = self else { return }
-            if !self.tracks.contains(where: { $0.active }) || self.bubbleKey == ki { self.hideBubble() }
+            guard let self = self, self.bubbleSerial == serial else { return }
+            self.hideBubble()
         }
     }
 
