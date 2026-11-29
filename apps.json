@@ -18,12 +18,21 @@
       "tintColor": "3D7BEA",
       "category": "utilities",
       "screenshotURLs": [],
-      "version": "1.0.20",
-      "versionDate": "2026-11-28T19:34:02Z",
-      "versionDescription": "构建 #20 · 提交 d0eefa3: Smooth candidate scrolling (content-layer scroll, stable slots, drag re-anchor), caret-jump detection, learning on partial commit, bubble hide race",
-      "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.20/CustomIME.ipa",
-      "size": 11965757,
+      "version": "1.0.21",
+      "versionDate": "2026-11-29T05:49:43Z",
+      "versionDescription": "构建 #21 · 提交 40e596b: Native UIScrollView scrolling for candidate strip, expanded grid and symbol/emoji panels",
+      "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.21/CustomIME.ipa",
+      "size": 11963294,
       "versions": [
+        {
+          "version": "1.0.21",
+          "buildVersion": "21",
+          "date": "2026-11-29T05:49:43Z",
+          "localizedDescription": "构建 #21 · 提交 40e596b: Native UIScrollView scrolling for candidate strip, expanded grid and symbol/emoji panels",
+          "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.21/CustomIME.ipa",
+          "size": 11963294,
+          "minOSVersion": "16.0"
+        },
         {
           "version": "1.0.20",
           "buildVersion": "20",
@@ -121,15 +130,6 @@
           "localizedDescription": "构建 #10 · 提交 914e555: Request 120Hz: CADisableMinimumFrameDurationOnPhone + display link frame range",
           "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.10/CustomIME.ipa",
           "size": 11952573,
-          "minOSVersion": "16.0"
-        },
-        {
-          "version": "1.0.9",
-          "buildVersion": "9",
-          "date": "2026-11-26T17:59:34Z",
-          "localizedDescription": "构建 #9 · 提交 99133c4: Fix ghosting while scrolling: no implicit content cross-dissolve, cache slot text",
-          "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.9/CustomIME.ipa",
-          "size": 11952301,
           "minOSVersion": "16.0"
         }
       ],
