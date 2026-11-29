@@ -43,6 +43,12 @@ enum PanelData {
     }
 }
 
+private let textLayerActions: [String: CAAction] = [
+    "string": NSNull(), "contents": NSNull(), "opacity": NSNull(), "frame": NSNull(),
+    "position": NSNull(), "bounds": NSNull(), "hidden": NSNull(), "backgroundColor": NSNull()]
+
+/// Symbols / emoji / phrases. All cells are laid out once in content coordinates inside a native scroll view,
+/// so scrolling costs nothing per frame; a category switch re-creates the (few dozen) cell layers once.
 final class GridPanelView: UIView {
     var onInsert: ((String) -> Void)?
     var onBack: (() -> Void)?
@@ -52,9 +58,8 @@ final class GridPanelView: UIView {
     private var current = 0
     private var emptyHint: String?
     private var theme = Theme.light
-    private let scroller = KineticScroller()
-    private var pool: [CATextLayer] = []
-    private var slotKey: [Int] = []
+    private let scroll = TapScrollView()
+    private var cellLayers: [CATextLayer] = []
     private let tabBar = CALayer()
     private var tabLayers: [CATextLayer] = []
     private let tabIndicator = CALayer()
@@ -64,7 +69,7 @@ final class GridPanelView: UIView {
     private let flash = CALayer()
     private var scale: CGFloat = 3
     private let barH: CGFloat = 40
-    private var downIdx = -1
+    private var builtWidth: CGFloat = 0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -73,14 +78,19 @@ final class GridPanelView: UIView {
         for l in [tabBar, tabIndicator, deleteLayer, flash] { l.actions = ["frame": NSNull(), "position": NSNull(), "bounds": NSNull(), "backgroundColor": NSNull(), "hidden": NSNull(), "contents": NSNull()] }
         flash.cornerRadius = 8
         flash.isHidden = true
-        layer.addSublayer(flash)
+        scroll.alwaysBounceVertical = true
+        scroll.alwaysBounceHorizontal = false
+        scroll.layer.addSublayer(flash)
+        scroll.onTouchDown = { [weak self] p in self?.showFlash(at: p) }
+        scroll.onTouchEnd = { [weak self] in self?.hideFlash() }
+        scroll.onTap = { [weak self] p in self?.tapped(p) }
+        addSubview(scroll)
         layer.addSublayer(tabBar)
         layer.addSublayer(tabIndicator)
-        for t in [backLayer, hintLayer] { t.alignmentMode = .center; t.actions = ["string": NSNull(), "contents": NSNull(), "opacity": NSNull(), "frame": NSNull(), "position": NSNull(), "bounds": NSNull(), "hidden": NSNull()] }
+        for t in [backLayer, hintLayer] { t.alignmentMode = .center; t.actions = textLayerActions }
         layer.addSublayer(backLayer)
         layer.addSublayer(deleteLayer)
         layer.addSublayer(hintLayer)
-        scroller.onChange = { [weak self] in self?.updateCells() }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -89,12 +99,14 @@ final class GridPanelView: UIView {
         cats = c
         current = min(max(selected, 0), max(c.count - 1, 0))
         self.emptyHint = emptyHint
-        scroller.offset = 0
+        builtWidth = 0
+        scroll.setContentOffset(.zero, animated: false)
         withoutAnimation { rebuildTabs(); relayout() }
     }
 
     func apply(theme t: Theme) {
         theme = t
+        builtWidth = 0
         withoutAnimation { rebuildTabs(); relayout() }
     }
 
@@ -111,19 +123,19 @@ final class GridPanelView: UIView {
             let t = CATextLayer()
             t.alignmentMode = .center
             t.contentsScale = scale
-            t.actions = ["string": NSNull(), "frame": NSNull(), "position": NSNull(), "bounds": NSNull()]
+            t.actions = textLayerActions
             tabLayers.append(t)
             layer.addSublayer(t)
         }
     }
 
-    private func gridRect() -> CGRect { CGRect(x: 0, y: 0, width: bounds.width, height: max(bounds.height - barH, 1)) }
+    private func currentCategory() -> GridCategory? { cats.indices.contains(current) ? cats[current] : nil }
 
     private func relayout() {
         guard bounds.width > 1 else { return }
-        slotKey = [Int](repeating: -1, count: pool.count)
         backgroundColor = theme.panel
         let w = bounds.width, h = bounds.height
+        scroll.frame = CGRect(x: 0, y: 0, width: w, height: max(h - barH, 1))
         tabBar.frame = CGRect(x: 0, y: h - barH, width: w, height: barH)
         tabBar.backgroundColor = theme.functionKey.withAlphaComponent(theme.isDark ? 0.5 : 0.55).cgColor
         let backW: CGFloat = 60, delW: CGFloat = 56
@@ -149,133 +161,90 @@ final class GridPanelView: UIView {
         tabIndicator.backgroundColor = theme.accent.cgColor
         tabIndicator.frame = CGRect(x: backW + CGFloat(current) * tw + tw * 0.3, y: h - 3, width: tw * 0.4, height: 2)
         tabIndicator.isHidden = cats.isEmpty
-        // content metrics
-        if let c = currentCategory() {
-            let rows = (c.items.count + c.columns - 1) / c.columns
-            let content = CGFloat(rows) * c.cellHeight
-            scroller.minOffset = 0
-            scroller.maxOffset = max(0, content - gridRect().height)
-            scroller.clampOffset()
-            hintLayer.isHidden = true
-        } else {
-            scroller.maxOffset = 0
+        if currentCategory() == nil {
             hintLayer.isHidden = emptyHint == nil
             hintLayer.contentsScale = scale
             hintLayer.string = NSAttributedString(string: emptyHint ?? "", attributes: [.font: UIFont.systemFont(ofSize: 15), .foregroundColor: theme.text.withAlphaComponent(0.6)])
             hintLayer.frame = CGRect(x: 20, y: h / 2 - 30, width: w - 40, height: 20)
+        } else {
+            hintLayer.isHidden = true
         }
-        updateCells()
+        if builtWidth != w { rebuildCells() }
     }
 
-    private func currentCategory() -> GridCategory? {
-        cats.indices.contains(current) ? cats[current] : nil
-    }
-
-    private func updateCells() {
-        guard let c = currentCategory() else {
-            for l in pool { l.isHidden = true }
-            return
-        }
+    private func rebuildCells() {
+        builtWidth = bounds.width
+        for l in cellLayers { l.removeFromSuperlayer() }
+        cellLayers.removeAll(keepingCapacity: true)
+        guard let c = currentCategory() else { scroll.contentSize = .zero; return }
         let w = bounds.width
         let cw = w / CGFloat(c.columns)
-        let off = scroller.offset
-        let firstRow = max(0, Int(off / c.cellHeight))
-        let visRows = Int(ceil(gridRect().height / c.cellHeight)) + 1
-        var slot = 0
+        let rows = (c.items.count + c.columns - 1) / c.columns
+        scroll.contentSize = CGSize(width: w, height: CGFloat(rows) * c.cellHeight)
         let font = UIFont.systemFont(ofSize: c.fontSize)
-        let isEmoji = c.cellHeight < 43 && c.fontSize > 26
-        withoutAnimation {
-            for r in firstRow..<(firstRow + visRows) {
-                for col in 0..<c.columns {
-                    let idx = r * c.columns + col
-                    if idx >= c.items.count { break }
-                    while pool.count <= slot {
-                        let t = CATextLayer()
-                        t.alignmentMode = .center
-                        t.contentsScale = scale
-                        t.actions = ["string": NSNull(), "contents": NSNull(), "opacity": NSNull(), "frame": NSNull(), "position": NSNull(), "bounds": NSNull(), "hidden": NSNull()]
-                        pool.append(t)
-                        slotKey.append(-1)
-                        layer.insertSublayer(t, above: flash)
-                    }
-                    let t = pool[slot]
-                    t.contentsScale = scale
-                    var label = c.items[idx]
-                    if c.columns <= 2 && label.count > 14 { label = String(label.prefix(13)) + "…" }
-                    let key = current &* 1_000_003 &+ idx
-                    if slotKey[slot] != key {
-                        slotKey[slot] = key
-                        t.string = NSAttributedString(string: label, attributes: [.font: font, .foregroundColor: theme.text])
-                    }
-                    t.frame = CGRect(x: CGFloat(col) * cw, y: CGFloat(r) * c.cellHeight - off + (c.cellHeight - c.fontSize * 1.3) / 2, width: cw, height: c.fontSize * 1.3)
-                    t.isHidden = false
-                    slot += 1
-                }
-            }
-            while slot < pool.count { pool[slot].isHidden = true; slot += 1 }
+        let lh = c.fontSize * 1.3
+        for (idx, item) in c.items.enumerated() {
+            let t = CATextLayer()
+            t.alignmentMode = .center
+            t.contentsScale = scale
+            t.actions = textLayerActions
+            var label = item
+            if c.columns <= 2 && label.count > 14 { label = String(label.prefix(13)) + "…" }
+            t.string = NSAttributedString(string: label, attributes: [.font: font, .foregroundColor: theme.text])
+            let row = idx / c.columns, col = idx % c.columns
+            t.frame = CGRect(x: CGFloat(col) * cw, y: CGFloat(row) * c.cellHeight + (c.cellHeight - lh) / 2, width: cw, height: lh)
+            scroll.layer.addSublayer(t)
+            cellLayers.append(t)
         }
-        _ = isEmoji
     }
 
     private func cellIndex(at p: CGPoint) -> Int {
-        guard let c = currentCategory(), p.y < bounds.height - barH else { return -1 }
+        guard let c = currentCategory(), p.y >= 0 else { return -1 }
         let cw = bounds.width / CGFloat(c.columns)
         let col = min(c.columns - 1, max(0, Int(p.x / cw)))
-        let row = Int((p.y + scroller.offset) / c.cellHeight)
+        let row = Int(p.y / c.cellHeight)
         let idx = row * c.columns + col
         return idx < c.items.count ? idx : -1
     }
 
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let t = touches.first else { return }
-        let p = t.location(in: self)
-        downIdx = -1
-        if p.y < bounds.height - barH {
-            scroller.begin(p.y)
-            downIdx = cellIndex(at: p)
-            if let c = currentCategory(), downIdx >= 0 {
-                let cw = bounds.width / CGFloat(c.columns)
-                let row = downIdx / c.columns, col = downIdx % c.columns
-                withoutAnimation {
-                    flash.backgroundColor = theme.functionKey.withAlphaComponent(0.6).cgColor
-                    flash.frame = CGRect(x: CGFloat(col) * cw + 2, y: CGFloat(row) * c.cellHeight - scroller.offset + 2, width: cw - 4, height: c.cellHeight - 4)
-                    flash.isHidden = false
-                }
-            }
+    private func showFlash(at p: CGPoint) {
+        guard let c = currentCategory() else { return }
+        let idx = cellIndex(at: p)
+        guard idx >= 0 else { return }
+        let cw = bounds.width / CGFloat(c.columns)
+        let row = idx / c.columns, col = idx % c.columns
+        withoutAnimation {
+            flash.backgroundColor = theme.functionKey.withAlphaComponent(0.6).cgColor
+            flash.frame = CGRect(x: CGFloat(col) * cw + 2, y: CGFloat(row) * c.cellHeight + 2, width: cw - 4, height: c.cellHeight - 4)
+            flash.isHidden = false
+            flash.zPosition = -1
         }
     }
 
-    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let t = touches.first, downIdx >= 0 || scroller.dragging else { return }
-        if scroller.move(t.location(in: self).y) { withoutAnimation { flash.isHidden = true } }
+    private func hideFlash() { withoutAnimation { flash.isHidden = true } }
+
+    private func tapped(_ p: CGPoint) {
+        let idx = cellIndex(at: p)
+        if idx >= 0, let c = currentCategory() { onInsert?(c.items[idx]) }
     }
 
+    // bottom bar (outside the scroll view)
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let t = touches.first else { return }
         let p = t.location(in: self)
-        withoutAnimation { flash.isHidden = true }
-        if scroller.dragging { scroller.end(); return }
-        if p.y >= bounds.height - barH {
-            let backW: CGFloat = 60, delW: CGFloat = 56
-            if p.x < backW { onBack?(); return }
-            if p.x > bounds.width - delW { onDelete?(); return }
-            let n = max(cats.count, 1)
-            let tw = (bounds.width - backW - delW) / CGFloat(n)
-            let idx = Int((p.x - backW) / tw)
-            if cats.indices.contains(idx) {
-                current = idx
-                scroller.offset = 0
-                withoutAnimation { relayout() }
-            }
-            return
+        guard p.y >= bounds.height - barH else { return }
+        let backW: CGFloat = 60, delW: CGFloat = 56
+        if p.x < backW { onBack?(); return }
+        if p.x > bounds.width - delW { onDelete?(); return }
+        let n = max(cats.count, 1)
+        let tw = (bounds.width - backW - delW) / CGFloat(n)
+        let idx = Int((p.x - backW) / tw)
+        if cats.indices.contains(idx), idx != current {
+            current = idx
+            builtWidth = 0
+            scroll.setContentOffset(.zero, animated: false)
+            withoutAnimation { relayout() }
         }
-        let idx = cellIndex(at: p)
-        if idx >= 0, idx == downIdx, let c = currentCategory() { onInsert?(c.items[idx]) }
-    }
-
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        withoutAnimation { flash.isHidden = true }
-        scroller.end()
     }
 }
 
@@ -290,16 +259,15 @@ final class CandidateGridView: UIView {
     private var widths: [CGFloat] = []
     private var filter = 0   // 0 all, 1 single char, 2, 3, 4 = 4+
     private var theme = Theme.light
-    private let scroller = KineticScroller()
-    private var pool: [CATextLayer] = []
-    private var slotKey: [Int] = []
+    private let scroll = TapScrollView()
+    private var cellLayers: [CATextLayer] = []
     private var chips: [CATextLayer] = []
     private let chipBar = CALayer()
     private let chipTitles = ["全部", "单字", "二字", "三字", "四字+"]
     private let chipH: CGFloat = 34
     private let rowH: CGFloat = 44
     private var scale: CGFloat = 3
-    private var downItem: CandItem?
+    private var builtWidth: CGFloat = 0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -309,33 +277,37 @@ final class CandidateGridView: UIView {
         for _ in chipTitles {
             let t = CATextLayer()
             t.alignmentMode = .center
-            t.actions = ["string": NSNull(), "frame": NSNull(), "position": NSNull(), "bounds": NSNull()]
+            t.actions = textLayerActions
             chips.append(t)
             layer.addSublayer(t)
         }
-        scroller.onChange = { [weak self] in self?.updateCells() }
+        scroll.alwaysBounceVertical = true
+        scroll.alwaysBounceHorizontal = false
+        scroll.onTap = { [weak self] p in self?.tapped(p) }
+        addSubview(scroll)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    func apply(theme t: Theme) { theme = t; rebuild() }
+    func apply(theme t: Theme) { theme = t; builtWidth = 0; rebuild() }
 
     func setItems(_ items: [CandItem]) {
         all = items
         filter = 0
-        scroller.offset = 0
+        builtWidth = 0
+        scroll.setContentOffset(.zero, animated: false)
         rebuild()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         scale = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
-        rebuild()
+        if builtWidth != bounds.width { rebuild() }
     }
 
     private func rebuild() {
         guard bounds.width > 1 else { return }
-        slotKey = [Int](repeating: -1, count: pool.count)
+        builtWidth = bounds.width
         backgroundColor = theme.panel
         filtered = all.filter { it in
             switch filter {
@@ -363,10 +335,6 @@ final class CandidateGridView: UIView {
             y += rowH
             i = j
         }
-        let contentH = y
-        scroller.minOffset = 0
-        scroller.maxOffset = max(0, contentH - (bounds.height - chipH))
-        scroller.clampOffset()
         withoutAnimation {
             chipBar.frame = CGRect(x: 0, y: 0, width: W, height: chipH)
             chipBar.backgroundColor = theme.functionKey.withAlphaComponent(0.5).cgColor
@@ -377,50 +345,29 @@ final class CandidateGridView: UIView {
                 c.string = NSAttributedString(string: chipTitles[k], attributes: [.font: UIFont.systemFont(ofSize: 14, weight: sel ? .semibold : .regular), .foregroundColor: sel ? theme.accent : theme.text.withAlphaComponent(0.7)])
                 c.frame = CGRect(x: CGFloat(k) * cw, y: 7, width: cw, height: 20)
             }
-            updateCells()
-        }
-    }
-
-    private func updateCells() {
-        let off = scroller.offset
-        let top = chipH
-        var slot = 0
-        let font = UIFont.systemFont(ofSize: 20)
-        withoutAnimation {
+            scroll.frame = CGRect(x: 0, y: chipH, width: W, height: max(bounds.height - chipH, 1))
+            scroll.contentSize = CGSize(width: W, height: y)
+            for l in cellLayers { l.removeFromSuperlayer() }
+            cellLayers.removeAll(keepingCapacity: true)
             for r in rows {
-                let ry = top + r.y - off
-                if ry > bounds.height || ry + rowH < top { continue }
                 var x: CGFloat = 0
                 for k in r.start..<r.end {
-                    while pool.count <= slot {
-                        let t = CATextLayer()
-                        t.alignmentMode = .center
-                        t.contentsScale = scale
-                        t.actions = ["string": NSNull(), "contents": NSNull(), "opacity": NSNull(), "frame": NSNull(), "position": NSNull(), "bounds": NSNull(), "hidden": NSNull()]
-                        pool.append(t)
-                        slotKey.append(-1)
-                        layer.addSublayer(t)
-                    }
-                    let t = pool[slot]
+                    let t = CATextLayer()
+                    t.alignmentMode = .center
                     t.contentsScale = scale
-                    if slotKey[slot] != k {
-                        slotKey[slot] = k
-                        t.string = NSAttributedString(string: filtered[k].text, attributes: [.font: font, .foregroundColor: filtered[k].isUser ? theme.accent : theme.candidateText])
-                    }
-                    t.frame = CGRect(x: x, y: ry + 10, width: widths[k], height: 26)
-                    t.isHidden = false
+                    t.actions = textLayerActions
+                    t.string = NSAttributedString(string: filtered[k].text, attributes: [.font: font, .foregroundColor: filtered[k].isUser ? theme.accent : theme.candidateText])
+                    t.frame = CGRect(x: x, y: r.y + 10, width: widths[k], height: 26)
+                    scroll.layer.addSublayer(t)
+                    cellLayers.append(t)
                     x += widths[k]
-                    slot += 1
                 }
             }
-            while slot < pool.count { pool[slot].isHidden = true; slot += 1 }
         }
     }
 
     private func item(at p: CGPoint) -> CandItem? {
-        let y = p.y - chipH + scroller.offset
-        guard y >= 0 else { return nil }
-        guard let r = rows.first(where: { y >= $0.y && y < $0.y + rowH }) else { return nil }
+        guard p.y >= 0, let r = rows.first(where: { p.y >= $0.y && p.y < $0.y + rowH }) else { return nil }
         var x: CGFloat = 0
         for k in r.start..<r.end {
             if p.x < x + widths[k] || k == r.end - 1 { return filtered[k] }
@@ -429,31 +376,19 @@ final class CandidateGridView: UIView {
         return nil
     }
 
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let t = touches.first else { return }
-        let p = t.location(in: self)
-        downItem = nil
-        if p.y >= chipH { scroller.begin(p.y); downItem = item(at: p) }
+    private func tapped(_ p: CGPoint) {
+        if let it = item(at: p) { onSelect?(it) }
     }
 
-    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let t = touches.first, downItem != nil || scroller.dragging else { return }
-        scroller.move(t.location(in: self).y)
-    }
-
+    // filter chips (outside the scroll view)
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let t = touches.first else { return }
         let p = t.location(in: self)
-        if scroller.dragging { scroller.end(); return }
-        if p.y < chipH {
-            let k = min(chipTitles.count - 1, max(0, Int(p.x / (bounds.width / CGFloat(chipTitles.count)))))
-            filter = k
-            scroller.offset = 0
-            rebuild()
-            return
-        }
-        if let it = item(at: p), let d = downItem, it.text == d.text, it.index == d.index { onSelect?(it) }
+        guard p.y < chipH else { return }
+        let k = min(chipTitles.count - 1, max(0, Int(p.x / (bounds.width / CGFloat(chipTitles.count)))))
+        filter = k
+        builtWidth = 0
+        scroll.setContentOffset(.zero, animated: false)
+        rebuild()
     }
-
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { scroller.end() }
 }
