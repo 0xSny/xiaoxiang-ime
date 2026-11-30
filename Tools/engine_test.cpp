@@ -63,5 +63,53 @@ int main(int argc, char** argv) {
         std::printf("-- rolled back; user words=%zu\n", e.userWordCount());
         show(e, s.scheme, in, 6);
     }
+    if (std::getenv("IME_SCENARIO")) {
+        auto seg = [&](const std::string& in, int idx) {
+            std::vector<KeyStroke> keys;
+            for (char c : in) { KeyStroke k{}; k.n = 1; k.c[0] = c; k.p[0] = 1.f; keys.push_back(k); }
+            auto res = e.decode(keys.data(), static_cast<int>(keys.size()), e.bumpGeneration());
+            const Candidate& c = res->cands[idx];
+            CommitSeg sg;
+            sg.text.assign(res->pool.data() + c.textOff, c.textLen);
+            sg.syls.assign(res->syls.begin() + c.sylOff, res->syls.begin() + c.sylOff + c.sylCount);
+            sg.baseLn = c.baseLn; sg.key = c.key; sg.wordId = c.wordId;
+            return sg;
+        };
+        std::printf("== A: repeated choice of a non-default word for 'shu'\n");
+        for (int n = 1; n <= 3; n++) {
+            e.commit({seg("shu", 6)});
+            std::printf("after %d choice(s):\n", n);
+            show(e, s.scheme, "shu", 4);
+        }
+        std::printf("== B: sentence learned from segmented picks (wo xiang chi fan)\n");
+        e.resetContext();
+        e.commit({seg("wo", 0), seg("xiang", 3), seg("chi", 5), seg("fan", 2)});
+        show(e, s.scheme, "woxiangchifan", 3);
+        show(e, s.scheme, "wxcf", 3);
+        std::printf("== D: mis-selection protection ('ni')\n");
+        e.resetUserData();
+        e.commit({seg("ni", 2)});                  // accidental pick of a rare word
+        std::printf("after the accidental pick:\n");
+        show(e, s.scheme, "ni", 3);
+        for (int n = 1; n <= 2; n++) {
+            std::vector<KeyStroke> keys;
+            for (char ch : std::string("ni")) { KeyStroke k{}; k.n = 1; k.c[0] = ch; k.p[0] = 1.f; keys.push_back(k); }
+            auto res = e.decode(keys.data(), 2, e.bumpGeneration());
+            const Candidate& top = res->cands[0];
+            CommitSeg want = seg("ni", 1);          // the user really wants another candidate
+            want.rejText.assign(res->pool.data() + top.textOff, top.textLen);
+            want.rejSyls.assign(res->syls.begin() + top.sylOff, res->syls.begin() + top.sylOff + top.sylCount);
+            std::printf("skip #%d of '%s':\n", n, want.rejText.c_str());
+            e.commit({want});
+            show(e, s.scheme, "ni", 3);
+        }
+        std::printf("== C: context bigram (after 我, 'shi')\n");
+        e.resetContext();
+        show(e, s.scheme, "shi", 3);
+        for (int n = 0; n < 2; n++) { e.resetContext(); e.commit({seg("wo", 0), seg("shi", 9)}); }
+        e.resetContext();
+        e.commit({seg("wo", 0)});
+        show(e, s.scheme, "shi", 3);
+    }
     return 0;
 }

@@ -68,6 +68,10 @@ struct CommitSeg {
     uint32_t wordId = 0xFFFFFFFFu;  // static dictionary id when known (context bigrams)
     bool raw = false;
     bool weak = false;  // not learnable (e.g. a lone initial letter)
+    // A learned (user) candidate that was ranked first for the same span but passed over for this pick:
+    // evidence that its learned weight is too high (mis-selection protection).
+    std::string rejText;
+    std::vector<uint16_t> rejSyls;
 };
 
 class Engine {
@@ -132,7 +136,7 @@ private:
         uint16_t pos;
         uint8_t depth, flags;
         float cost;
-        uint16_t syls[12];
+        uint16_t syls[16];
     };
     struct UndoOp { std::vector<uint16_t> syls; std::string text; float delta; uint64_t k1, k2; bool bigram; };
 

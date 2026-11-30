@@ -37,7 +37,7 @@ struct StaticView {
 
 struct UserView {
     const UserDict& u;
-    static constexpr int maxDepth = 12;
+    static constexpr int maxDepth = 16;
     uint32_t root() const { return 0; }
     bool exact(uint32_t node, uint16_t sid, uint32_t* child) const {
         int c = u.child(static_cast<int>(node), sid);
@@ -671,6 +671,16 @@ void Engine::commit(const std::vector<CommitSeg>& segs) {
     std::vector<uint16_t> csyls;
     for (const CommitSeg& s : segs) {
         if (s.raw || s.text.empty()) { prevKey = 0; continue; }
+        if (set_.learning && !s.rejText.empty() && !s.rejSyls.empty() && s.rejText != s.text) {
+            // The user skipped a learned word that was on top: cut its weight (two skips remove a once-picked word).
+            int ri = user_.find(s.rejSyls, s.rejText);
+            if (ri >= 0) {
+                float c = user_.word(ri).count;
+                float cut = c * 0.55f + 0.2f;
+                user_.addWord(s.rejSyls, s.rejText, -cut, user_.word(ri).baseLn, now);
+                lastCommitUndo_.push_back({s.rejSyls, s.rejText, cut, 0, 0, false});
+            }
+        }
         if (set_.learning) {
             if (!s.weak && !s.syls.empty()) {
                 if (user_.addWord(s.syls, s.text, 1.0f, s.baseLn, now) >= 0)
@@ -686,7 +696,7 @@ void Engine::commit(const std::vector<CommitSeg>& segs) {
         }
         prevKey = s.key;
     }
-    if (set_.learning && segs.size() >= 2 && learnable == static_cast<int>(segs.size()) && csyls.size() <= 12 &&
+    if (set_.learning && segs.size() >= 2 && learnable == static_cast<int>(segs.size()) && csyls.size() <= 16 &&
         !ctext.empty()) {
         float base = -9.f - 0.5f * static_cast<float>(csyls.size());
         if (user_.addWord(csyls, ctext, 1.0f, base, now) >= 0)

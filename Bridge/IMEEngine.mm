@@ -1,4 +1,4 @@
-﻿#import "IMEEngine.h"
+#import "IMEEngine.h"
 #include <memory>
 #include <vector>
 #include "../Core/engine.hpp"
@@ -143,7 +143,15 @@
     p->_seg.key = c.key;
     p->_seg.wordId = c.wordId;
     p->_seg.raw = (c.flags & ime::kCandRaw) != 0;
-    p->_seg.weak = (c.consumed == 1);  // a lone initial letter must never enter the user dictionary
+    p->_seg.weak = (c.consumed == 1);
+    if (index > 0 && !r.cands.empty()) {
+        const ime::Candidate &top = r.cands[0];
+        if ((top.flags & ime::kCandUser) && !(top.flags & ime::kCandRaw) && top.consumed == c.consumed &&
+            top.key != c.key && top.sylCount > 0) {
+            p->_seg.rejText.assign(r.pool.data() + top.textOff, top.textLen);
+            p->_seg.rejSyls.assign(r.syls.begin() + top.sylOff, r.syls.begin() + top.sylOff + top.sylCount);
+        }
+    }  // a lone initial letter must never enter the user dictionary
     p->_text = [[NSString alloc] initWithBytes:p->_seg.text.data() length:p->_seg.text.size() encoding:NSUTF8StringEncoding] ?: @"";
     p->_consumed = c.consumed;
     p->_isUser = (c.flags & ime::kCandUser) != 0;

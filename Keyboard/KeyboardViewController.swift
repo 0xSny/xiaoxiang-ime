@@ -330,7 +330,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
             }
         }
         flushWork = work
-        if delayed { DispatchQueue.main.asyncAfter(deadline: .now() + 4.0, execute: work) } else { work.perform() }
+        if delayed { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work) } else { work.perform() }
     }
 
     // MARK: settings

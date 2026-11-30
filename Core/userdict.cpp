@@ -52,8 +52,13 @@ float UserDict::effective(float count, uint32_t last, uint32_t now) const {
 float UserDict::boost(const UWord& w, uint32_t now) const {
     float eff = effective(w.count, w.last, now);
     if (eff < 0.08f) return 0.f;
-    float b = 3.5f + 1.5f * std::log(1.f + eff);
-    return std::min(b, 9.f);
+    // Each repeated choice keeps raising the word (log growth of the decayed count) ...
+    float b = 3.2f + 2.2f * std::log(1.f + eff);
+    b *= std::min(1.f, eff);  // a weight cut below one full choice fades smoothly instead of lingering
+    // ... and a word used very recently gets an extra lift that fades with a 2 day half-life.
+    double days = now > w.last ? static_cast<double>(now - w.last) / 86400.0 : 0.0;
+    b += 1.2f * static_cast<float>(std::exp2(-days / 2.0));
+    return std::min(b, 10.5f);
 }
 
 float UserDict::bigramBonus(uint64_t k1, uint64_t k2, uint32_t now) const {
@@ -61,7 +66,7 @@ float UserDict::bigramBonus(uint64_t k1, uint64_t k2, uint32_t now) const {
     if (it == bigrams_.end()) return 0.f;
     float eff = effective(it->second.count, it->second.last, now);
     if (eff < 0.08f) return 0.f;
-    return std::min(3.5f, 1.0f + 0.8f * std::log(1.f + eff));
+    return std::min(5.0f, 1.6f + 1.0f * std::log(1.f + eff));
 }
 
 int UserDict::find(const std::vector<uint16_t>& syls, const std::string& text) const {
@@ -119,7 +124,7 @@ void UserDict::appendRecord(std::vector<uint8_t>& buf, uint8_t op, const std::ve
 
 int UserDict::addWord(const std::vector<uint16_t>& syls, const std::string& text, float delta, float baseLn,
                       uint32_t now, bool log) {
-    if (syls.empty() || syls.size() > 12 || text.empty() || text.size() > 120) return -1;
+    if (syls.empty() || syls.size() > 16 || text.empty() || text.size() > 180) return -1;
     std::string k = wordKey(syls, text);
     auto it = index_.find(k);
     int idx;
