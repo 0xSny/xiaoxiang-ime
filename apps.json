@@ -18,12 +18,21 @@
       "tintColor": "3D7BEA",
       "category": "utilities",
       "screenshotURLs": [],
-      "version": "1.0.21",
-      "versionDate": "2026-11-29T05:49:43Z",
-      "versionDescription": "构建 #21 · 提交 40e596b: Native UIScrollView scrolling for candidate strip, expanded grid and symbol/emoji panels",
-      "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.21/CustomIME.ipa",
-      "size": 11963294,
+      "version": "1.0.22",
+      "versionDate": "2026-11-30T13:44:19Z",
+      "versionDescription": "构建 #22 · 提交 f84f0e3: Stronger self-learning: steeper recency-aware weights, mis-selection demotion, longer learned phrases, faster persistence",
+      "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.22/CustomIME.ipa",
+      "size": 11963268,
       "versions": [
+        {
+          "version": "1.0.22",
+          "buildVersion": "22",
+          "date": "2026-11-30T13:44:19Z",
+          "localizedDescription": "构建 #22 · 提交 f84f0e3: Stronger self-learning: steeper recency-aware weights, mis-selection demotion, longer learned phrases, faster persistence",
+          "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.22/CustomIME.ipa",
+          "size": 11963268,
+          "minOSVersion": "16.0"
+        },
         {
           "version": "1.0.21",
           "buildVersion": "21",
@@ -121,15 +130,6 @@
           "localizedDescription": "构建 #11 · 提交 21d4735: Polish: allocation-free touch path, cheaper candidate bridging and metrics",
           "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.11/CustomIME.ipa",
           "size": 11952417,
-          "minOSVersion": "16.0"
-        },
-        {
-          "version": "1.0.10",
-          "buildVersion": "10",
-          "date": "2026-11-26T18:10:42Z",
-          "localizedDescription": "构建 #10 · 提交 914e555: Request 120Hz: CADisableMinimumFrameDurationOnPhone + display link frame range",
-          "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.10/CustomIME.ipa",
-          "size": 11952573,
           "minOSVersion": "16.0"
         }
       ],
