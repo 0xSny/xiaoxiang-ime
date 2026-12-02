@@ -18,12 +18,21 @@
       "tintColor": "3D7BEA",
       "category": "utilities",
       "screenshotURLs": [],
-      "version": "1.0.23",
-      "versionDate": "2026-12-02T13:33:51Z",
-      "versionDescription": "构建 #23 · 提交 050082f: Cleaner dictionary (rare-char flat phrases), drop initial-only junk when a legal reading exists, English auto-capitalisation",
-      "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.23/CustomIME.ipa",
-      "size": 11952370,
+      "version": "1.0.24",
+      "versionDate": "2026-12-02T14:18:27Z",
+      "versionDescription": "构建 #24 · 提交 e4d06eb: Snappier typing: letters act on touch-down (swipe-up takes them back), lower audio I/O latency",
+      "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.24/CustomIME.ipa",
+      "size": 11953740,
       "versions": [
+        {
+          "version": "1.0.24",
+          "buildVersion": "24",
+          "date": "2026-12-02T14:18:27Z",
+          "localizedDescription": "构建 #24 · 提交 e4d06eb: Snappier typing: letters act on touch-down (swipe-up takes them back), lower audio I/O latency",
+          "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.24/CustomIME.ipa",
+          "size": 11953740,
+          "minOSVersion": "16.0"
+        },
         {
           "version": "1.0.23",
           "buildVersion": "23",
@@ -121,15 +130,6 @@
           "localizedDescription": "构建 #13 · 提交 50f3e6c: Keyboard layout per reference: swipe-up punctuation for all schemes, 分词 key, emoji and comma keys, 中/英 label",
           "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.13/CustomIME.ipa",
           "size": 11958455,
-          "minOSVersion": "16.0"
-        },
-        {
-          "version": "1.0.12",
-          "buildVersion": "12",
-          "date": "2026-11-28T13:21:33Z",
-          "localizedDescription": "构建 #12 · 提交 a6b50f8: Ranking: loose z/c/s jianpin, demote initial-only junk, merge completions; latency: async audio start, no IPC on English keys",
-          "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.12/CustomIME.ipa",
-          "size": 11956654,
           "minOSVersion": "16.0"
         }
       ],
