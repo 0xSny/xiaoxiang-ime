@@ -49,6 +49,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
     private var capsuleWork: DispatchWorkItem?
     private var userMenuItem: CandItem?
     private var warmed = false
+    // what the last letter did, so a swipe-up that follows a touch-down letter can take it back
+    private var undoStroke = false
+    private var undoDirectCount = 0
+    private var undoShift: ShiftState = .off
     private var prevWasCJK = false      // our own last insertion ended with a Chinese character
 
     private var composing: Bool { !strokes.isEmpty || !picks.isEmpty }
@@ -811,11 +815,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         lastSpaceTime = 0
         let chinese = !englishMode && layout == .letters
         if chinese && !uppercase {
-            if strokes.count >= 40 { return }
+            if strokes.count >= 40 { undoStroke = false; undoDirectCount = 0; return }
             hideUserMenu()
             var s = stroke
             if s.n == 0 { s = IMEKeyStroke(n: 1, c: (CChar(ch), 0, 0), p: (1, 0, 0)) }
             strokes.append(s)
+            undoStroke = true
+            undoDirectCount = 0
             showPreedit()           // optimistic inline echo in the same frame
             scheduleDecode()        // candidates follow from the background queue
             return
@@ -829,6 +835,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
             text = " " + text
         }
         prevWasCJK = false
+        undoStroke = false
+        undoDirectCount = text.count
+        undoShift = shift
         textDocumentProxy.insertText(text)
         engine?.resetContext()
         lastCommit = nil
@@ -953,6 +962,34 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
     }
 
     func canvasBackspaceEnd() {}
+
+    /// A touch-down letter turned into a swipe-up symbol: take the letter back.
+    func canvasUndoLetter() {
+        lastEdit = CACurrentMediaTime()
+        if undoStroke {
+            undoStroke = false
+            if !strokes.isEmpty { strokes.removeLast() }
+            if composing {
+                showPreedit()
+                if strokes.isEmpty {
+                    candItems = []
+                    result = nil
+                    generation = engine?.bumpGeneration() ?? 0
+                    topBar.showToolbar()
+                    hideCandidateGrid()
+                } else {
+                    scheduleDecode()
+                }
+            } else {
+                clearComposing()
+            }
+        } else if undoDirectCount > 0 {
+            for _ in 0..<undoDirectCount { textDocumentProxy.deleteBackward() }
+            undoDirectCount = 0
+            shift = undoShift
+            canvas.setShift(shift)
+        }
+    }
 
     func canvasCursorMove(by offset: Int) {
         if composing { flushComposingAsRaw() }

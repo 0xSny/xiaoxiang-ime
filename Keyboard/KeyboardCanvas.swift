@@ -34,6 +34,7 @@ protocol KeyboardCanvasDelegate: AnyObject {
     func canvasBackspaceStep(repeatCount: Int)
     func canvasBackspaceSwipeClear()
     func canvasBackspaceEnd()
+    func canvasUndoLetter()
     func canvasCursorMove(by offset: Int)
     func canvasAction(_ action: KeyAction)
     func canvasGlobeDown(_ view: UIView, event: UIEvent?)
@@ -76,6 +77,9 @@ private struct Track {
     var last: CGPoint = .zero
     var state: State = .pending
     var committed = false
+    var downCommitted = false      // the letter was already handed to the delegate at touch-down
+    var undone = false             // ... and then taken back because the touch became a swipe-up
+    var visualCleared = false
     var downTime: CFTimeInterval = 0
     var stroke = IMEKeyStroke(n: 0, c: (0, 0, 0), p: (0, 0, 0))
     var cursorSteps = 0
@@ -687,11 +691,13 @@ final class KeyboardCanvas: UIView {
         guard let slot = tracks.indices.first(where: { !tracks[$0].active }) else { return }
 
         // Rollover: settle every still-pending tap before the new key takes focus.
-        for i in 0..<tracks.count where tracks[i].active && tracks[i].state == .pending && !tracks[i].committed {
-            commitTap(i)
-            tracks[i].committed = true
-            unhighlight(tracks[i].key, immediate: true)
-            hideBubble()
+        for i in 0..<tracks.count where tracks[i].active && tracks[i].state == .pending {
+            if !tracks[i].committed { commitTap(i); tracks[i].committed = true }
+            if !tracks[i].visualCleared {
+                unhighlight(tracks[i].key, immediate: true)
+                tracks[i].visualCleared = true
+                hideBubble()
+            }
         }
 
         var stroke = IMEKeyStroke(n: 0, c: (0, 0, 0), p: (0, 0, 0))
@@ -714,6 +720,14 @@ final class KeyboardCanvas: UIView {
             if case .letter = key.action, bubbleEnabled { showBubble(nearest, text: letterDisplay(key)) }
         }
         delegate?.canvasKeyDown(key.action)   // haptic + click in the same call stack, same frame
+
+        // Letters act on touch-DOWN: the inline echo appears with the finger, not after it lifts. A swipe-up that
+        // follows takes the letter back (see moved()).
+        if case .letter(let ch) = key.action {
+            delegate?.canvasLetter(ch, stroke: stroke, uppercase: shiftState != .off)
+            tracks[slot].committed = true
+            tracks[slot].downCommitted = true
+        }
 
         switch key.action {
         case .backspace:
@@ -741,10 +755,17 @@ final class KeyboardCanvas: UIView {
             switch key.action {
             case .letter:
                 if swipeEnabled, let sw = swipeText(for: key), -dy > 18, -dy > abs(dx) {
+                    if tracks[i].downCommitted {
+                        delegate?.canvasUndoLetter()
+                        tracks[i].committed = false
+                        tracks[i].downCommitted = false
+                        tracks[i].undone = true
+                    }
                     tracks[i].state = .swipeUp
                     if bubbleEnabled { withoutAnimation { showBubble(tracks[i].key, text: sw) } }
                     return
                 }
+                if tracks[i].downCommitted { return }      // already typed: no key-following any more
                 // follow the finger to the key under it (commit happens on lift)
                 var nearest = nearestKey(p)
                 if nearest >= 0, case .letter = keys[nearest].action {
@@ -777,6 +798,12 @@ final class KeyboardCanvas: UIView {
         case .swipeUp:
             if -dy < 8 {
                 tracks[i].state = .pending
+                if tracks[i].undone, case .letter(let ch) = key.action {      // finger came back: type the letter again
+                    delegate?.canvasLetter(ch, stroke: tracks[i].stroke, uppercase: shiftState != .off)
+                    tracks[i].committed = true
+                    tracks[i].downCommitted = true
+                    tracks[i].undone = false
+                }
                 withoutAnimation {
                     if bubbleEnabled, case .letter = key.action { showBubble(tracks[i].key, text: letterDisplay(key)) } else { hideBubble() }
                 }
@@ -819,7 +846,7 @@ final class KeyboardCanvas: UIView {
         if tr.state == .spaceDrag { spaceLock = false }
         tracks[i] = Track()
         let stillHeld = tracks.contains { $0.active && $0.key == key }
-        if !stillHeld { unhighlight(key, immediate: tr.committed) }
+        if !stillHeld { unhighlight(key, immediate: tr.visualCleared) }
         if bubbleKey == key || tr.state == .swipeUp {
             if !tracks.contains(where: { $0.active && $0.key == bubbleKey }) { hideBubbleAfterMinimum(key) }
         }

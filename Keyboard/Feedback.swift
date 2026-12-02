@@ -65,6 +65,7 @@ final class ClickPlayer {
             do {
                 let session = AVAudioSession.sharedInstance()
                 try session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+                try? session.setPreferredIOBufferDuration(0.005)
                 let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
                 let e = AVAudioEngine()
                 let n = AVAudioPlayerNode()
