@@ -86,6 +86,24 @@ int main(int argc, char** argv) {
         e.commit({seg("wo", 0), seg("xiang", 3), seg("chi", 5), seg("fan", 2)});
         show(e, s.scheme, "woxiangchifan", 3);
         show(e, s.scheme, "wxcf", 3);
+        std::printf("== E: association after committing the top candidate\n");
+        for (const char* in : {"zhongguo", "jintian", "women", "woaini"}) {
+            CommitSeg sg = seg(in, 0);
+            AssocContext ac;
+            ac.text = sg.text; ac.syls = sg.syls; ac.key = sg.key; ac.id = sg.wordId;
+            auto r = e.associate(ac, e.bumpGeneration());
+            std::printf("after '%s':", sg.text.c_str());
+            for (size_t i = 0; r && i < r->cands.size() && i < 14; i++)
+                std::printf(" %s%s", std::string(r->pool.data() + r->cands[i].textOff, r->cands[i].textLen).c_str(),
+                            (r->cands[i].flags & kCandUser) ? "[U]" : "");
+            std::printf("\n");
+        }
+        std::printf("== F: consecutive commits become one phrase\n");
+        e.resetUserData();
+        e.resetContext();
+        e.commit({seg("jintian", 0)});
+        e.commit({seg("tianqi", 0)});
+        show(e, s.scheme, "jintiantianqi", 3);
         std::printf("== D: mis-selection protection ('ni')\n");
         e.resetUserData();
         e.commit({seg("ni", 2)});                  // accidental pick of a rare word

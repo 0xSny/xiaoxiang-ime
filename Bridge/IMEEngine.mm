@@ -1,4 +1,5 @@
 #import "IMEEngine.h"
+#include <algorithm>
 #include <memory>
 #include <vector>
 #include "../Core/engine.hpp"
@@ -152,6 +153,19 @@
             p->_seg.rejSyls.assign(r.syls.begin() + top.sylOff, r.syls.begin() + top.sylOff + top.sylCount);
         }
     }  // a lone initial letter must never enter the user dictionary
+    // context for association: the last word of what was committed
+    if (c.tailTextLen > 0) {
+        p->_seg.tailText.assign(r.pool.data() + c.tailTextOff, c.tailTextLen);
+        size_t n = std::min<size_t>(c.tailSylCount, c.sylCount);
+        p->_seg.tailSyls.assign(r.syls.begin() + c.sylOff + c.sylCount - n, r.syls.begin() + c.sylOff + c.sylCount);
+        p->_seg.tailKey = c.tailKey;
+        p->_seg.tailId = c.tailId;
+    } else {
+        p->_seg.tailText = p->_seg.text;
+        p->_seg.tailSyls = p->_seg.syls;
+        p->_seg.tailKey = c.key;
+        p->_seg.tailId = c.wordId;
+    }
     p->_text = [[NSString alloc] initWithBytes:p->_seg.text.data() length:p->_seg.text.size() encoding:NSUTF8StringEncoding] ?: @"";
     p->_consumed = c.consumed;
     p->_isUser = (c.flags & ime::kCandUser) != 0;
@@ -165,6 +179,24 @@
     for (IMEPick *p in picks) segs.push_back(p->_seg);
     ime::Engine *e = _engine.get();
     dispatch_async(_queue, ^{ e->commit(segs); });
+}
+
+- (void)associateAfterPick:(IMEPick *)pick generation:(uint64_t)generation
+                completion:(void (^)(IMEResult *, uint64_t))completion {
+    ime::AssocContext ctx;
+    ctx.text = pick->_seg.tailText;
+    ctx.syls = pick->_seg.tailSyls;
+    ctx.key = pick->_seg.tailKey;
+    ctx.id = pick->_seg.tailId;
+    ime::Engine *e = _engine.get();
+    dispatch_async(_queue, ^{
+        if (e->generation() != generation) return;
+        std::shared_ptr<ime::Result> r = e->associate(ctx, generation);
+        if (!r || r->cands.empty() || e->generation() != generation) return;
+        IMEResult *res = [IMEResult new];
+        res->_r = r;
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(res, generation); });
+    });
 }
 
 - (void)rollbackLastCommit {

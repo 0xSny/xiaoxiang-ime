@@ -168,23 +168,43 @@ int UserDict::addWord(const std::vector<uint16_t>& syls, const std::string& text
     return idx;
 }
 
-void UserDict::addBigram(uint64_t k1, uint64_t k2, float delta, uint32_t now, bool log) {
+void UserDict::addBigram(uint64_t k1, uint64_t k2, float delta, uint32_t now, bool log, const std::string& text) {
     if (k1 == 0 || k2 == 0) return;
     uint64_t k = mixPair(k1, k2);
     auto it = bigrams_.find(k);
     if (it == bigrams_.end()) {
         if (delta <= 0) return;
-        bigrams_[k] = BV{delta, now, k1, k2};
+        bigrams_[k] = BV{delta, now, k1, k2, text};
     } else {
         it->second.count = effective(it->second.count, it->second.last, now) + delta;
         it->second.last = now;
+        if (it->second.text.empty() && !text.empty()) it->second.text = text;
         if (it->second.count < 0.05f) bigrams_.erase(it);
     }
     if (log && !replaying_) {
         std::vector<uint8_t> pl;
         putU64(pl, k1); putU64(pl, k2); putF32(pl, delta); putU32(pl, now);
-        appendRecord(pending_, 2, pl);
+        if (!text.empty()) {
+            putU16(pl, static_cast<uint16_t>(text.size()));
+            pl.insert(pl.end(), text.begin(), text.end());
+            appendRecord(pending_, 7, pl);
+        } else {
+            appendRecord(pending_, 2, pl);
+        }
     }
+}
+
+std::vector<std::tuple<std::string, uint64_t, float>> UserDict::bigramsFrom(uint64_t h1, uint32_t now) const {
+    std::vector<std::tuple<std::string, uint64_t, float>> out;
+    for (const auto& kv : bigrams_) {
+        const BV& b = kv.second;
+        if (b.h1 != h1 || b.text.empty()) continue;
+        float eff = effective(b.count, b.last, now);
+        if (eff < 0.3f) continue;
+        out.emplace_back(b.text, b.h2, eff);
+    }
+    std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return std::get<2>(a) > std::get<2>(b); });
+    return out;
 }
 
 bool UserDict::deleteWord(const std::vector<uint16_t>& syls, const std::string& text, bool log) {
@@ -236,11 +256,19 @@ void UserDict::apply(uint8_t op, const uint8_t* p, size_t n, bool) {
             break;
         }
         case 2:
-        case 6: {
+        case 6:
+        case 7:
+        case 8: {
             uint64_t h1 = r.u64(), h2 = r.u64(); float d = r.f32(); uint32_t ts = r.u32();
+            std::string text;
+            if (op == 7 || op == 8) {
+                uint16_t tl = r.u16();
+                if (!r.ok || r.i + tl > n) return;
+                text.assign(reinterpret_cast<const char*>(p + r.i), tl);
+            }
             if (!r.ok) return;
-            if (op == 2) addBigram(h1, h2, d, ts, false);
-            else bigrams_[mixPair(h1, h2)] = BV{d, ts, h1, h2};
+            if (op == 2 || op == 7) addBigram(h1, h2, d, ts, false, text);
+            else bigrams_[mixPair(h1, h2)] = BV{d, ts, h1, h2, text};
             break;
         }
         case 3: {
@@ -322,7 +350,13 @@ bool UserDict::writeSnapshot() {
     for (const BV* b : bs) {
         std::vector<uint8_t> pl;
         putU64(pl, b->h1); putU64(pl, b->h2); putF32(pl, b->count); putU32(pl, b->last);
-        appendRecord(buf, 6, pl);
+        if (!b->text.empty()) {
+            putU16(pl, static_cast<uint16_t>(b->text.size()));
+            pl.insert(pl.end(), b->text.begin(), b->text.end());
+            appendRecord(buf, 8, pl);
+        } else {
+            appendRecord(buf, 6, pl);
+        }
     }
     std::string tmp = dir_ + "/user.snap.tmp", dst = dir_ + "/user.snap";
     FILE* f = std::fopen(tmp.c_str(), "wb");

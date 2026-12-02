@@ -36,7 +36,7 @@ struct KeyStroke {
 };
 
 enum CandFlags : uint8_t {
-    kCandUser = 1, kCandSentence = 2, kCandRaw = 4, kCandCompletion = 8, kCandCorrected = 16
+    kCandUser = 1, kCandSentence = 2, kCandRaw = 4, kCandCompletion = 8, kCandCorrected = 16, kCandAssoc = 32
 };
 
 struct Candidate {
@@ -50,6 +50,12 @@ struct Candidate {
     float baseLn = 0;        // unigram log-probability without per-session costs
     uint64_t key = 0;        // FNV of text
     uint32_t wordId = 0xFFFFFFFFu;
+    // Last word of a multi-word sentence candidate (context for what comes next). Empty = the candidate itself.
+    uint32_t tailTextOff = 0;
+    uint16_t tailTextLen = 0;
+    uint8_t tailSylCount = 0;
+    uint64_t tailKey = 0;
+    uint32_t tailId = 0xFFFFFFFFu;
 };
 
 struct Result {
@@ -68,10 +74,22 @@ struct CommitSeg {
     uint32_t wordId = 0xFFFFFFFFu;  // static dictionary id when known (context bigrams)
     bool raw = false;
     bool weak = false;  // not learnable (e.g. a lone initial letter)
+    // Last word of the committed text, used as the context for association (next-word suggestions).
+    std::string tailText;
+    std::vector<uint16_t> tailSyls;
+    uint64_t tailKey = 0;
+    uint32_t tailId = 0xFFFFFFFFu;
     // A learned (user) candidate that was ranked first for the same span but passed over for this pick:
     // evidence that its learned weight is too high (mis-selection protection).
     std::string rejText;
     std::vector<uint16_t> rejSyls;
+};
+
+struct AssocContext {
+    std::string text;
+    std::vector<uint16_t> syls;
+    uint64_t key = 0;
+    uint32_t id = 0xFFFFFFFFu;
 };
 
 class Engine {
@@ -97,13 +115,17 @@ public:
     std::string quickSegment(const char* letters, int n, int scheme, bool expandShuangpin) const;
     void nextLetterPrior(const char* letters, int n, int scheme, float out[26]) const;
 
+    // Next-word suggestions (association) after a commit: learned successors first, then successors recorded in the
+    // dictionary and frequent phrase continuations. Fully local.
+    std::shared_ptr<Result> associate(const AssocContext& ctx, uint64_t gen);
+
     // Learning.
     void commit(const std::vector<CommitSeg>& segs);
     bool rollbackLastCommit();
     bool deleteUserWord(const std::vector<uint16_t>& syls, const std::string& text);
     void resetUserData();
     void setContext(uint64_t key, uint32_t id) { ctxKey_ = key; ctxId_ = id; }
-    void resetContext() { ctxKey_ = 0; ctxId_ = 0xFFFFFFFFu; }
+    void resetContext() { ctxKey_ = 0; ctxId_ = 0xFFFFFFFFu; prevPhraseValid_ = false; }
     size_t userWordCount() const { return user_.wordCount(); }
     size_t userBigramCount() const { return user_.bigramCount(); }
     const Dictionary& dictionary() const { return dict_; }
@@ -168,6 +190,11 @@ private:
     uint64_t ctxKey_ = 0;
     uint32_t ctxId_ = 0xFFFFFFFFu;
     uint32_t now_ = 0;
+    // the previous single commit, so two consecutive commits can be learned as one phrase
+    bool prevPhraseValid_ = false;
+    std::string prevPhraseText_;
+    std::vector<uint16_t> prevPhraseSyls_;
+    uint32_t prevPhraseTime_ = 0;
     std::vector<UndoOp> lastCommitUndo_;
     uint64_t lastCommitPrevKey_ = 0;
     uint32_t lastCommitPrevId_ = 0xFFFFFFFFu;

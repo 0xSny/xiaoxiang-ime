@@ -30,6 +30,7 @@ struct IMESettings: Codable, Equatable {
     var clipboardHint: Bool = true
     var appearance: Int = 0             // 0 清爽浅色, 1 纯净亮白, 2 跟随系统深色
     var learning: Bool = true
+    var association: Bool = true        // next-word suggestions after committing a word
     var phrases: [Phrase] = []
     var stamp: Double = 0               // last-modified time, used by the sync bridge
 
@@ -38,7 +39,7 @@ struct IMESettings: Codable, Equatable {
     enum CodingKeys: String, CodingKey {
         case scheme, hintStyle, preeditStyle, haptic, soundOn, soundVolume, bubbleOn, keyboardHeight, oneHand
         case swipeUp, fuzzy, spatialSensitivity, autoSpace, doubleSpacePeriod, spaceCursorSensitivity
-        case backspaceSwipeClear, clipboardHint, appearance, learning, phrases, stamp
+        case backspaceSwipeClear, clipboardHint, appearance, learning, association, phrases, stamp
     }
 
     // Tolerant decoding: unknown / missing keys fall back to defaults so app updates never wipe settings.
@@ -64,6 +65,7 @@ struct IMESettings: Codable, Equatable {
         clipboardHint = (try? c.decodeIfPresent(Bool.self, forKey: .clipboardHint)) ?? d.clipboardHint
         appearance = (try? c.decodeIfPresent(Int.self, forKey: .appearance)) ?? d.appearance
         learning = (try? c.decodeIfPresent(Bool.self, forKey: .learning)) ?? d.learning
+        association = (try? c.decodeIfPresent(Bool.self, forKey: .association)) ?? d.association
         phrases = (try? c.decodeIfPresent([Phrase].self, forKey: .phrases)) ?? d.phrases
         stamp = (try? c.decodeIfPresent(Double.self, forKey: .stamp)) ?? d.stamp
     }

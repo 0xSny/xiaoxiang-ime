@@ -4,6 +4,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 #include "common.hpp"
@@ -46,7 +47,9 @@ public:
     // Adds delta to the word weight (creating it when needed). Returns word index or -1.
     int addWord(const std::vector<uint16_t>& syls, const std::string& text, float delta, float baseLn,
                 uint32_t now, bool log = true);
-    void addBigram(uint64_t k1, uint64_t k2, float delta, uint32_t now, bool log = true);
+    void addBigram(uint64_t k1, uint64_t k2, float delta, uint32_t now, bool log = true, const std::string& text = std::string());
+    // (text, key, effective weight) of everything that followed word key `h1`, text known only.
+    std::vector<std::tuple<std::string, uint64_t, float>> bigramsFrom(uint64_t h1, uint32_t now) const;
     bool deleteWord(const std::vector<uint16_t>& syls, const std::string& text, bool log = true);
     void reset(bool log = true);
 
@@ -57,7 +60,7 @@ public:
     bool dirty() const { return !pending_.empty(); }
 
 private:
-    struct BV { float count; uint32_t last; uint64_t h1, h2; };
+    struct BV { float count; uint32_t last; uint64_t h1, h2; std::string text; };
     void insertNode(int idx);
     void removeFromNode(int idx);
     void apply(uint8_t op, const uint8_t* p, size_t n, bool fromLog);

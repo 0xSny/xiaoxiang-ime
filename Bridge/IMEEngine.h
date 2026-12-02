@@ -1,4 +1,4 @@
-﻿// Objective-C++ bridge between the pure C++17 engine and Swift.
+// Objective-C++ bridge between the pure C++17 engine and Swift.
 // Candidate texts stay inside the C++ result pool and are converted to NSString lazily, only for
 // the handful of cells that are actually visible.
 #import <Foundation/Foundation.h>
@@ -18,6 +18,7 @@ typedef NS_OPTIONS(NSUInteger, IMECandidateFlags) {
     IMECandidateFlagRaw = 4,
     IMECandidateFlagCompletion = 8,
     IMECandidateFlagCorrected = 16,
+    IMECandidateFlagAssociation = 32,
 };
 
 @interface IMEResult : NSObject
@@ -69,6 +70,11 @@ typedef NS_OPTIONS(NSUInteger, IMECandidateFlags) {
 
 - (nullable IMEPick *)pickWithResult:(IMEResult *)result index:(NSInteger)index;
 - (void)commitPicks:(NSArray<IMEPick *> *)picks;
+// Next-word suggestions after the given pick was committed (queued behind the commit, so the learner is up to date).
+- (void)associateAfterPick:(IMEPick *)pick
+                generation:(uint64_t)generation
+                completion:(void (^)(IMEResult *result, uint64_t generation))completion
+    NS_SWIFT_NAME(associate(after:generation:completion:));
 - (void)rollbackLastCommit;
 - (void)deletePick:(IMEPick *)pick;
 - (void)resetUserData;

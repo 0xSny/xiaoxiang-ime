@@ -579,7 +579,19 @@ std::shared_ptr<Result> Engine::decode(const KeyStroke* keys, int n, uint64_t ge
         float score = H[endPos][rank].score;
         uint64_t key = fnv1a(text.data(), text.size());
         uint32_t wid = path.size() == 1 && !(lw_[path[0]].flags & 1) ? lw_[path[0]].id : kNone;
+        size_t before = res->cands.size();
         pushCand(*res, text, syls.data(), static_cast<int>(syls.size()), endPos, flags, score, base, key, wid, seen);
+        if (res->cands.size() > before && path.size() > 1) {
+            const LWord& lastW = lw_[path.back()];
+            std::string lt = wordText(lastW);
+            Candidate& c = res->cands.back();
+            c.tailTextOff = static_cast<uint32_t>(res->pool.size());
+            c.tailTextLen = static_cast<uint16_t>(lt.size());
+            res->pool += lt;
+            c.tailSylCount = lastW.nsyl;
+            c.tailKey = lastW.key;
+            c.tailId = (lastW.flags & 1) ? kNone : lastW.id;
+        }
         return true;
     };
 
@@ -658,6 +670,98 @@ std::shared_ptr<Result> Engine::decode(const KeyStroke* keys, int n, uint64_t ge
 }
 
 // ---------------------------------------------------------------------------
+// Association (next-word suggestions)
+// ---------------------------------------------------------------------------
+
+std::shared_ptr<Result> Engine::associate(const AssocContext& ctx, uint64_t gen) {
+    auto res = std::make_shared<Result>();
+    if (gen_.load() != gen || ctx.text.empty()) return res;
+    now_ = static_cast<uint32_t>(std::time(nullptr));
+
+    struct Sug { std::string text; uint64_t key; uint32_t id; float score; bool user; };
+    std::vector<Sug> sugs;
+    auto addSug = [&](const std::string& t, uint32_t id, float score, bool user) {
+        if (t.empty() || t == ctx.text || t.size() > 36) return;
+        uint64_t key = fnv1a(t.data(), t.size());
+        for (Sug& s : sugs) {
+            if (s.key != key) continue;
+            if (score > s.score) { s.score = score; if (id != kNone) s.id = id; }
+            s.user = s.user || user;
+            return;
+        }
+        sugs.push_back({t, key, id, score, user});
+    };
+
+    // 1. what the user themself typed after this word (strongest evidence)
+    if (set_.learning && ctx.key) {
+        for (const auto& b : user_.bigramsFrom(ctx.key, now_)) {
+            if (utf8Length(std::get<0>(b).data(), std::get<0>(b).size()) > 8) continue;
+            addSug(std::get<0>(b), kNone, 50.f + std::get<2>(b), true);
+        }
+    }
+    if (dict_.isOpen()) {
+        // 2. successors recorded in the dictionary's co-occurrence table
+        if (ctx.id != kNone && ctx.id < dict_.wordCount()) {
+            for (const auto& nb : dict_.bigramsFrom(ctx.id)) {
+                if (nb.first >= dict_.wordCount()) continue;
+                const DictWord& dw = dict_.words()[nb.first];
+                addSug(std::string(dict_.pool() + dw.textOff, dw.textLen), nb.first, nb.second / 1024.f, false);
+            }
+        }
+        // 3. frequent phrases that continue this word ("中国" -> "人", "共产党", ...)
+        if (!ctx.syls.empty()) {
+            uint32_t node = 0;
+            bool ok = true;
+            for (uint16_t sid : ctx.syls) {
+                int e = dict_.findEdge(dict_.nodes()[node], sid);
+                if (e < 0) { ok = false; break; }
+                node = dict_.edges()[e].child;
+            }
+            if (ok) {
+                struct F { uint32_t node; int depth; };
+                std::vector<F> stack;
+                stack.push_back({node, 0});
+                int budget = 400;
+                std::vector<std::pair<uint16_t, uint32_t>> kids;
+                while (!stack.empty() && budget-- > 0) {
+                    F f = stack.back();
+                    stack.pop_back();
+                    const DictNode& nd = dict_.nodes()[f.node];
+                    if (f.depth > 0) {
+                        int cnt = std::min<int>(nd.wordCount, 6);
+                        for (int k = 0; k < cnt; k++) {
+                            const DictWord& dw = dict_.words()[nd.wordStart + k];
+                            if (dw.textLen > ctx.text.size() &&
+                                std::memcmp(dict_.pool() + dw.textOff, ctx.text.data(), ctx.text.size()) == 0) {
+                                addSug(std::string(dict_.pool() + dw.textOff + ctx.text.size(), dw.textLen - ctx.text.size()),
+                                       kNone, dw.weight / 1024.f - 1.0f, false);
+                            }
+                        }
+                    }
+                    if (f.depth < 4 && nd.edgeCount) {
+                        kids.clear();
+                        const DictEdge* es = dict_.edges() + nd.edgeStart;
+                        for (uint32_t i = 0; i < nd.edgeCount; i++) kids.emplace_back(dict_.nodes()[es[i].child].maxW, es[i].child);
+                        size_t keep = std::min<size_t>(6, kids.size());
+                        std::partial_sort(kids.begin(), kids.begin() + static_cast<long>(keep), kids.end(),
+                                          [](const auto& a, const auto& b) { return a.first > b.first; });
+                        for (size_t i = keep; i-- > 0;) stack.push_back({kids[i].second, f.depth + 1});
+                    }
+                }
+            }
+        }
+    }
+    if (gen_.load() != gen) return nullptr;
+    std::stable_sort(sugs.begin(), sugs.end(), [](const Sug& a, const Sug& b) { return a.score > b.score; });
+    std::unordered_set<uint64_t> seen;
+    for (size_t i = 0; i < sugs.size() && i < 24; i++) {
+        const Sug& s = sugs[i];
+        pushCand(*res, s.text, nullptr, 0, 0, static_cast<uint8_t>(kCandAssoc | (s.user ? kCandUser : 0)), s.score, 0.f, s.key, s.id, seen);
+    }
+    return res;
+}
+
+// ---------------------------------------------------------------------------
 // Learning
 // ---------------------------------------------------------------------------
 
@@ -691,11 +795,11 @@ void Engine::commit(const std::vector<CommitSeg>& segs) {
                 csyls.insert(csyls.end(), s.syls.begin(), s.syls.end());
             }
             if (prevKey && s.key) {
-                user_.addBigram(prevKey, s.key, 1.0f, now);
+                user_.addBigram(prevKey, s.key, 1.0f, now, true, s.text);
                 lastCommitUndo_.push_back({{}, {}, -1.0f, prevKey, s.key, true});
             }
         }
-        prevKey = s.key;
+        prevKey = s.tailKey ? s.tailKey : s.key;
     }
     if (set_.learning && segs.size() >= 2 && learnable == static_cast<int>(segs.size()) && csyls.size() <= 16 &&
         !ctext.empty()) {
@@ -703,11 +807,37 @@ void Engine::commit(const std::vector<CommitSeg>& segs) {
         if (user_.addWord(csyls, ctext, 1.0f, base, now) >= 0)
             lastCommitUndo_.push_back({csyls, ctext, -1.0f, 0, 0, false});
     }
-    // context for the next decode
+    // Two consecutive commits (typed separately, within a few seconds, nothing in between) are also learned as one
+    // phrase with a reduced weight: "今天" + "天气" -> next time "jintiantianqi" offers 今天天气 directly.
+    if (set_.learning && learnable > 0 && !ctext.empty()) {
+        if (prevPhraseValid_ && now - prevPhraseTime_ <= 4 && prevPhraseSyls_.size() + csyls.size() <= 8) {
+            std::vector<uint16_t> joined = prevPhraseSyls_;
+            joined.insert(joined.end(), csyls.begin(), csyls.end());
+            std::string jt = prevPhraseText_ + ctext;
+            float base = -9.f - 0.5f * static_cast<float>(joined.size());
+            if (user_.addWord(joined, jt, 0.6f, base, now) >= 0)
+                lastCommitUndo_.push_back({joined, jt, -0.6f, 0, 0, false});
+        }
+        if (csyls.size() <= 6) {
+            prevPhraseValid_ = true;
+            prevPhraseText_ = ctext;
+            prevPhraseSyls_ = csyls;
+            prevPhraseTime_ = now;
+        } else {
+            prevPhraseValid_ = false;
+        }
+    } else {
+        prevPhraseValid_ = false;
+    }
+    // context for the next decode (the last word of the committed text)
     const CommitSeg* last = nullptr;
     for (const CommitSeg& s : segs) if (!s.text.empty()) last = &s;
-    if (last && !last->raw) { ctxKey_ = last->key; ctxId_ = last->wordId; }
-    else resetContext();
+    if (last && !last->raw) {
+        ctxKey_ = last->tailKey ? last->tailKey : last->key;
+        ctxId_ = last->tailKey ? last->tailId : last->wordId;
+    } else {
+        resetContext();
+    }
 }
 
 bool Engine::rollbackLastCommit() {
@@ -718,6 +848,7 @@ bool Engine::rollbackLastCommit() {
         else user_.addWord(u.syls, u.text, u.delta, -12.f, now);
     }
     lastCommitUndo_.clear();
+    prevPhraseValid_ = false;
     ctxKey_ = lastCommitPrevKey_;
     ctxId_ = lastCommitPrevId_;
     return true;

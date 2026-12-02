@@ -68,6 +68,9 @@ jobs:
           grep -q "你" build/smoke_xiaohe.txt
           mkdir -p build/ud && IME_USERDIR=build/ud IME_LEARN=5 ./build/engine_test Resources/dict.bin pinyin shurufa | tee build/smoke_learn.txt
           grep -q "rolled back" build/smoke_learn.txt
+          mkdir -p build/ud3 && IME_USERDIR=build/ud3 IME_SCENARIO=1 ./build/engine_test Resources/dict.bin pinyin shu | tee build/smoke_scenarios.txt
+          grep -q "after '中国':" build/smoke_scenarios.txt
+          grep -q "今天天气" build/smoke_scenarios.txt
 
       - name: Generate app icon
         run: |

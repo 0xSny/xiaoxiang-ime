@@ -143,6 +143,7 @@ struct ContentView: View {
                         Text("始终深色").tag(2)
                     }.pickerStyle(.segmented)
                     Toggle("自学习（选词晋升 / 自动造词）", isOn: $model.s.learning)
+                    Toggle("联想词（上屏后显示下一个词）", isOn: $model.s.association)
                     Text(model.statsText).font(.footnote).foregroundColor(.secondary)
                     Button("重置个人自学习词库", role: .destructive) { resetLearned() }
                 }

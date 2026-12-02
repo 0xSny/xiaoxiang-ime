@@ -1,5 +1,6 @@
 #include "dict.hpp"
 #include "syllables.hpp"
+#include <algorithm>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -110,6 +111,22 @@ uint16_t Dictionary::bigram(uint32_t prev, uint32_t next) const {
     }
     if (lo < hdr_->bigCnt && bigKeys_[lo] == key) return bigW_[lo];
     return 0;
+}
+
+std::vector<std::pair<uint32_t, uint16_t>> Dictionary::bigramsFrom(uint32_t prev, size_t limit) const {
+    std::vector<std::pair<uint32_t, uint16_t>> out;
+    if (!hdr_ || hdr_->bigCnt == 0) return out;
+    uint64_t key = static_cast<uint64_t>(prev) << 32;
+    uint64_t lo = 0, hi = hdr_->bigCnt;
+    while (lo < hi) {
+        uint64_t mid = (lo + hi) >> 1;
+        if (bigKeys_[mid] < key) lo = mid + 1; else hi = mid;
+    }
+    for (uint64_t i = lo; i < hdr_->bigCnt && (bigKeys_[i] >> 32) == prev; i++)
+        out.emplace_back(static_cast<uint32_t>(bigKeys_[i] & 0xFFFFFFFFULL), bigW_[i]);
+    std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+    if (out.size() > limit) out.resize(limit);
+    return out;
 }
 
 }  // namespace ime

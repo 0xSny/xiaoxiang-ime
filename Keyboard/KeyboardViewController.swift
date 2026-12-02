@@ -53,6 +53,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
     private var undoStroke = false
     private var undoDirectCount = 0
     private var undoShift: ShiftState = .off
+    private var associationResult: IMEResult?
+    private var associationActive = false
     private var prevWasCJK = false      // our own last insertion ended with a Chinese character
 
     private var composing: Bool { !strokes.isEmpty || !picks.isEmpty }
@@ -168,6 +170,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
     }
 
     override func selectionDidChange(_ textInput: UITextInput?) {
+        if associationActive && CACurrentMediaTime() - lastEdit > 0.45 { dismissAssociation() }
         guard composing else { return }
         // Our own edits notify within milliseconds. A selection change that arrives long after our last edit is the
         // user moving the caret (or the host rewriting the field): drop the stale preedit state. This does not depend
@@ -577,6 +580,59 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         scheduleDecode()
     }
 
+    // MARK: association (next-word suggestions, fully local)
+
+    private func requestAssociation(_ pick: IMEPick) {
+        guard settings.association, let e = engine, !pick.isRaw else { return }
+        let gen = e.bumpGeneration()
+        generation = gen
+        e.associate(after: pick, generation: gen) { [weak self] res, g in
+            guard let self = self, g == self.generation, !self.composing else { return }
+            self.showAssociation(res)
+        }
+    }
+
+    private func showAssociation(_ res: IMEResult) {
+        var items: [CandItem] = []
+        let userFlag = IMECandidateFlags.user.rawValue
+        for i in 0..<min(res.count, 40) {
+            items.append(CandItem(text: res.text(at: i), index: -1, isUser: res.flags(at: i) & userFlag != 0, phrase: nil,
+                                  syllables: 0, chars: res.characterCount(at: i), assoc: i))
+        }
+        guard !items.isEmpty else { return }
+        associationResult = res
+        associationActive = true
+        candItems = items
+        topBar.setCandidates(items, resetScroll: true)
+    }
+
+    private func selectAssociation(_ item: CandItem) {
+        guard let res = associationResult, let e = engine, let pick = e.pick(with: res, index: item.assoc) else { return }
+        hideCandidateGrid()
+        textDocumentProxy.insertText(item.text)
+        e.commit([pick])
+        lastCommit = (item.text, CACurrentMediaTime())
+        lastEdit = CACurrentMediaTime()
+        prevWasCJK = (item.text.unicodeScalars.last?.value ?? 0) >= 0x4E00
+        associationResult = nil
+        associationActive = false
+        candItems = []
+        topBar.showToolbar()
+        flushUserData(delayed: true)
+        requestAssociation(pick)          // keep going: suggestions for the word that was just added
+    }
+
+    /// Drops the suggestion strip (any other input, caret move, ...).
+    private func dismissAssociation(showToolbar: Bool = true) {
+        guard associationActive else { return }
+        associationActive = false
+        associationResult = nil
+        candItems = []
+        hideCandidateGrid()
+        generation = engine?.bumpGeneration() ?? 0
+        if showToolbar && !composing { topBar.showToolbar() }
+    }
+
     // MARK: auto-capitalisation (English mode)
 
     /// Honours the field's autocapitalizationType: sentence start (field empty, after a newline, or after .!? and
@@ -717,6 +773,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
     }
 
     private func select(_ item: CandItem) {
+        if item.assoc >= 0 { selectAssociation(item); return }
         if let phrase = item.phrase {
             clearMarked()
             resetComposingState()
@@ -751,6 +808,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
     private func finalizeCommit(trailingRaw: String = "") {
         let text = pendingText() + trailingRaw
         let learned = picks.map { $0.pick }
+        let tailPick: IMEPick? = trailingRaw.isEmpty ? learned.last : nil
         clearMarked()
         textDocumentProxy.insertText(smartPrefix(for: text) + text)
         engine?.commit(learned)
@@ -765,6 +823,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         topBar.showToolbar()
         hideCandidateGrid()
         flushUserData(delayed: true)
+        lastEdit = CACurrentMediaTime()
+        if let tp = tailPick { requestAssociation(tp) }
     }
 
     /// Commits the typed letters as-is (Return key, mode switches, hiding the keyboard).
@@ -811,6 +871,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
     }
 
     func canvasLetter(_ ch: UInt8, stroke: IMEKeyStroke, uppercase: Bool) {
+        dismissAssociation(showToolbar: false)
         lastEdit = CACurrentMediaTime()
         lastSpaceTime = 0
         let chinese = !englishMode && layout == .letters
@@ -846,6 +907,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
     }
 
     func canvasInsert(_ text: String) {
+        dismissAssociation()
         lastEdit = CACurrentMediaTime()
         if composing { commitFirstCandidate() }
         insertSymbolText(text)
@@ -861,6 +923,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
     }
 
     func canvasSpace() {
+        dismissAssociation()
         lastEdit = CACurrentMediaTime()
         if composing {
             commitFirstCandidate()
@@ -891,6 +954,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
     }
 
     func canvasReturn() {
+        dismissAssociation()
         lastEdit = CACurrentMediaTime()
         if composing { commitRaw(); return }
         lastSpaceTime = 0
@@ -915,6 +979,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
     }
 
     func canvasBackspaceStep(repeatCount: Int) {
+        dismissAssociation()
         lastEdit = CACurrentMediaTime()
         lastSpaceTime = 0
         if composing {
@@ -992,6 +1057,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
     }
 
     func canvasCursorMove(by offset: Int) {
+        dismissAssociation()
         if composing { flushComposingAsRaw() }
         textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
         haptics.tick()
@@ -1001,6 +1067,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
     }
 
     func canvasAction(_ action: KeyAction) {
+        dismissAssociation()
         switch action {
         case .numbers:
             if composing { flushComposingAsRaw() }

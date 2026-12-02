@@ -82,6 +82,7 @@ struct CandItem {
     var phrase: String?     // set for custom phrase candidates
     var syllables: Int
     var chars: Int
+    var assoc: Int = -1     // >= 0: index inside the association result (next-word suggestion)
 }
 
 enum ToolbarItem: Int { case settings = 0, phrases, emoji, symbols }

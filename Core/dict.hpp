@@ -4,6 +4,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
+#include <vector>
 #include "common.hpp"
 
 namespace ime {
@@ -90,6 +92,8 @@ public:
     }
     // Bigram weight (ln(count)*1024) or 0 when absent.
     uint16_t bigram(uint32_t prev, uint32_t next) const;
+    // All successors recorded for `prev`, strongest first (at most `limit`).
+    std::vector<std::pair<uint32_t, uint16_t>> bigramsFrom(uint32_t prev, size_t limit = 80) const;
 
 private:
     void* base_ = nullptr;

@@ -39,6 +39,7 @@ final class QuickSettingsView: UIView {
     private let oneHand = UISegmentedControl(items: ["完整", "居左", "居右"])
     private let fuzzy = UISwitch()
     private let correction = UISwitch()
+    private let assoc = UISwitch()
     private let clear = UIButton(type: .system)
     private let importBtn = UIButton(type: .system)
     private var clearArmed = false
@@ -59,6 +60,7 @@ final class QuickSettingsView: UIView {
         add("单手模式", oneHand, 190)
         add("模糊音（常用组合）", fuzzy, 51)
         add("邻键纠错", correction, 51)
+        add("联想词", assoc, 51)
         clear.setTitle("清空自学习词库", for: .normal)
         clear.setTitleColor(.systemRed, for: .normal)
         clear.addTarget(self, action: #selector(clearTapped), for: .touchUpInside)
@@ -76,7 +78,7 @@ final class QuickSettingsView: UIView {
         scroll.addSubview(status)
 
         for c in [scheme, hint, haptic, oneHand] as [UISegmentedControl] { c.addTarget(self, action: #selector(changed), for: .valueChanged) }
-        for c in [sound, fuzzy, correction] as [UISwitch] { c.addTarget(self, action: #selector(changed), for: .valueChanged) }
+        for c in [sound, fuzzy, correction, assoc] as [UISwitch] { c.addTarget(self, action: #selector(changed), for: .valueChanged) }
 
         // pinned height row
         heightTitle.font = UIFont.systemFont(ofSize: 14, weight: .medium)
@@ -128,6 +130,7 @@ final class QuickSettingsView: UIView {
         oneHand.selectedSegmentIndex = s.oneHand
         fuzzy.isOn = (s.fuzzy & 0x3F) != 0
         correction.isOn = s.spatialSensitivity > 0.01
+        assoc.isOn = s.association
         hint.isEnabled = s.scheme == 1
         if !heightSlider.isTracking {
             heightSlider.value = Float(s.keyboardHeight)
@@ -181,6 +184,7 @@ final class QuickSettingsView: UIView {
             s.oneHand = oneHand.selectedSegmentIndex
             s.fuzzy = fuzzy.isOn ? (s.fuzzy == 0 ? 0b00100111111 : s.fuzzy) : 0
             s.spatialSensitivity = correction.isOn ? max(s.spatialSensitivity, 1.0) : 0
+            s.association = assoc.isOn
         }
         hint.isEnabled = scheme.selectedSegmentIndex == 1
     }
