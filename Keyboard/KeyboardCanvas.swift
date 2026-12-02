@@ -77,6 +77,7 @@ private struct Track {
     var last: CGPoint = .zero
     var state: State = .pending
     var committed = false
+    var hold = false               // upward motion seen before the letter was typed: wait for the swipe to resolve
     var downCommitted = false      // the letter was already handed to the delegate at touch-down
     var undone = false             // ... and then taken back because the touch became a swipe-up
     var visualCleared = false
@@ -721,12 +722,20 @@ final class KeyboardCanvas: UIView {
         }
         delegate?.canvasKeyDown(key.action)   // haptic + click in the same call stack, same frame
 
-        // Letters act on touch-DOWN: the inline echo appears with the finger, not after it lifts. A swipe-up that
-        // follows takes the letter back (see moved()).
+        // Letters act (almost) on touch-DOWN so the inline echo appears with the finger. Keys that also carry a
+        // swipe-up symbol wait a few milliseconds first: a deliberate swipe starts moving within that window and the
+        // letter is then never typed (no letter flashing before the symbol appears); a tap is typed right away.
         if case .letter(let ch) = key.action {
-            delegate?.canvasLetter(ch, stroke: stroke, uppercase: shiftState != .off)
-            tracks[slot].committed = true
-            tracks[slot].downCommitted = true
+            if swipeEnabled && swipeText(for: key) != nil {
+                let token = tracks[slot].downTime
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.035) { [weak self] in
+                    self?.dwellCommit(slot: slot, token: token)
+                }
+            } else {
+                delegate?.canvasLetter(ch, stroke: stroke, uppercase: shiftState != .off)
+                tracks[slot].committed = true
+                tracks[slot].downCommitted = true
+            }
         }
 
         switch key.action {
@@ -754,6 +763,7 @@ final class KeyboardCanvas: UIView {
         case .pending:
             switch key.action {
             case .letter:
+                if !tracks[i].committed && -dy > 5 && -dy > abs(dx) { tracks[i].hold = true }
                 if swipeEnabled, let sw = swipeText(for: key), -dy > 18, -dy > abs(dx) {
                     if tracks[i].downCommitted {
                         delegate?.canvasUndoLetter()
@@ -850,6 +860,16 @@ final class KeyboardCanvas: UIView {
         if bubbleKey == key || tr.state == .swipeUp {
             if !tracks.contains(where: { $0.active && $0.key == bubbleKey }) { hideBubbleAfterMinimum(key) }
         }
+    }
+
+    /// Types a swipe-capable letter once the short dwell has passed without upward motion.
+    private func dwellCommit(slot: Int, token: CFTimeInterval) {
+        guard slot < tracks.count, tracks[slot].active, tracks[slot].downTime == token, tracks[slot].state == .pending,
+              !tracks[slot].committed, !tracks[slot].hold,
+              case .letter(let ch) = keys[tracks[slot].key].action else { return }
+        delegate?.canvasLetter(ch, stroke: tracks[slot].stroke, uppercase: shiftState != .off)
+        tracks[slot].committed = true
+        tracks[slot].downCommitted = true
     }
 
     private func commitTap(_ i: Int) {
