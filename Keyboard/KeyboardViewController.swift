@@ -96,6 +96,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         applySettings(initial: false)
         themes.refreshSettling(force: true)
         updateReturnKey()
+        autoCapitalizeIfNeeded()
         haptics.prepare()
         refreshClipboardCapsule()
     }
@@ -158,6 +159,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
     override func textDidChange(_ textInput: UITextInput?) {
         themes.refreshSettling()
         updateReturnKey()
+        // external change (field switched / caret moved / text cleared): re-evaluate auto-capitalisation
+        if CACurrentMediaTime() - lastEdit > 0.3 { autoCapitalizeIfNeeded() }
     }
 
     override func selectionDidChange(_ textInput: UITextInput?) {
@@ -570,6 +573,43 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         scheduleDecode()
     }
 
+    // MARK: auto-capitalisation (English mode)
+
+    /// Honours the field's autocapitalizationType: sentence start (field empty, after a newline, or after .!? and
+    /// spaces), word start, or all characters. The host is only consulted when it can matter (not on every letter).
+    private func autoCapitalizeIfNeeded(fromLetter: Bool = false) {
+        guard englishMode, layout == .letters, shift == .off else { return }
+        let type = textDocumentProxy.autocapitalizationType ?? .none
+        var want = false
+        switch type {
+        case .allCharacters:
+            want = true
+        case .words, .sentences:
+            if fromLetter { return }
+            let before = textDocumentProxy.documentContextBeforeInput ?? ""
+            if before.isEmpty || before.hasSuffix("\n") {
+                want = true
+            } else if type == .words {
+                want = before.hasSuffix(" ")
+            } else {
+                var spaces = 0
+                var last: Character?
+                for ch in before.reversed() {
+                    if ch == " " { spaces += 1; continue }
+                    last = ch
+                    break
+                }
+                if let l = last, spaces > 0, ".!?。！？".contains(l) { want = true }
+            }
+        default:
+            break
+        }
+        if want {
+            shift = .on
+            canvas.setShift(.on)
+        }
+    }
+
     // MARK: composing helpers
 
     private func primaryLetter(_ s: IMEKeyStroke) -> CChar {
@@ -793,6 +833,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         engine?.resetContext()
         lastCommit = nil
         if shift == .on { shift = .off; canvas.setShift(.off) }
+        autoCapitalizeIfNeeded(fromLetter: true)
     }
 
     func canvasInsert(_ text: String) {
@@ -837,6 +878,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         lastSpaceTime = now
         lastCommit = nil
         if shift == .on { shift = .off; canvas.setShift(.off) }
+        autoCapitalizeIfNeeded()
     }
 
     func canvasReturn() {
@@ -846,6 +888,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
         lastCommit = nil
         textDocumentProxy.insertText("\n")
         engine?.resetContext()
+        autoCapitalizeIfNeeded()
     }
 
     func canvasShift() {
@@ -942,6 +985,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardCanvasDelegat
             canvas.setShift(.off)
             engine?.resetContext()
             canvas.setEnglishMode(englishMode)
+            autoCapitalizeIfNeeded()
         case .oneHandToggle:
             SettingsStore.shared.update { $0.oneHand = 0 }
         default:

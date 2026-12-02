@@ -213,6 +213,7 @@ int cmdBuild(int argc, char** argv) {
     std::vector<std::string> singles, wordFiles;
     size_t maxWords = 600000, maxBigrams = 300000;
     double minWeight = 1.0;
+    double minCharWeight = 1000.0;  // flat-weight phrases must be made of everyday characters
     for (int i = 3; i < argc; i++) {
         std::string a = argv[i];
         auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : std::string(); };
@@ -220,6 +221,7 @@ int cmdBuild(int argc, char** argv) {
         else if (a == "--words") wordFiles.push_back(next());
         else if (a == "--max-words") maxWords = static_cast<size_t>(std::atoll(next().c_str()));
         else if (a == "--min-weight") minWeight = std::atof(next().c_str());
+        else if (a == "--min-char-weight") minCharWeight = std::atof(next().c_str());
         else if (a == "--max-bigrams") maxBigrams = static_cast<size_t>(std::atoll(next().c_str()));
     }
     std::vector<Entry> all;
@@ -254,6 +256,24 @@ int cmdBuild(int argc, char** argv) {
     std::vector<Entry> singlesV, multiV;
     for (auto& e : uniq) (e.chars == 1 ? singlesV : multiV).push_back(std::move(e));
     uniq.clear();
+    // Phrases without frequency information (flat weight, e.g. the tencent list) are the main source of obscure
+    // names and rare-character junk: keep them only when every character is an everyday one.
+    {
+        auto everyday = [&](const Entry& e) {
+            size_t b = 0;
+            while (b < e.text.size()) {
+                size_t n = b + 1;
+                while (n < e.text.size() && (static_cast<uint8_t>(e.text[n]) & 0xC0) == 0x80) n++;
+                auto it = gReadings.find(e.text.substr(b, n - b));
+                if (it == gReadings.end() || it->second.empty() || it->second[0].second < minCharWeight) return false;
+                b = n;
+            }
+            return true;
+        };
+        size_t before = multiV.size();
+        multiV.erase(std::remove_if(multiV.begin(), multiV.end(), [&](const Entry& e) { return e.weight <= 200.0 && !everyday(e); }), multiV.end());
+        std::cerr << "rare-character flat phrases removed: " << (before - multiV.size()) << "\n";
+    }
     if (multiV.size() > maxWords) {
         auto better = [](const Entry& a, const Entry& b) {
             if (a.weight != b.weight) return a.weight > b.weight;

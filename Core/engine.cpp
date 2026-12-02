@@ -607,6 +607,7 @@ std::shared_ptr<Result> Engine::decode(const KeyStroke* keys, int n, uint64_t ge
         const LWord& w = lw_[i];
         if (w.start != 0) continue;
         if (w.end >= n_) {
+            if (strictCover && (w.flags & 4) && !(w.flags & 1)) continue;   // e.g. peng|y|ou -> 彭养鸥
             float sc = w.lnP + w.cost - ((w.flags & 2) ? 30.f : 0.f) - ((strictCover && (w.flags & 4)) ? 15.f : 0.f);
             wholeList.push_back({sc, i, false});
         } else {
