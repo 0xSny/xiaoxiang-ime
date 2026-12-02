@@ -18,12 +18,21 @@
       "tintColor": "3D7BEA",
       "category": "utilities",
       "screenshotURLs": [],
-      "version": "1.0.24",
-      "versionDate": "2026-12-02T14:18:27Z",
-      "versionDescription": "构建 #24 · 提交 e4d06eb: Snappier typing: letters act on touch-down (swipe-up takes them back), lower audio I/O latency",
-      "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.24/CustomIME.ipa",
-      "size": 11953740,
+      "version": "1.0.25",
+      "versionDate": "2026-12-02T15:37:15Z",
+      "versionDescription": "构建 #25 · 提交 058935f: Association (next-word suggestions), consecutive-commit phrase learning, user bigrams remember their words",
+      "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.25/CustomIME.ipa",
+      "size": 11972572,
       "versions": [
+        {
+          "version": "1.0.25",
+          "buildVersion": "25",
+          "date": "2026-12-02T15:37:15Z",
+          "localizedDescription": "构建 #25 · 提交 058935f: Association (next-word suggestions), consecutive-commit phrase learning, user bigrams remember their words",
+          "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.25/CustomIME.ipa",
+          "size": 11972572,
+          "minOSVersion": "16.0"
+        },
         {
           "version": "1.0.24",
           "buildVersion": "24",
@@ -121,15 +130,6 @@
           "localizedDescription": "构建 #14 · 提交 acac81e: Fix overlapping keycap text: adaptive xiaohe metrics from real key height; force self-sizing input view",
           "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.14/CustomIME.ipa",
           "size": 11958695,
-          "minOSVersion": "16.0"
-        },
-        {
-          "version": "1.0.13",
-          "buildVersion": "13",
-          "date": "2026-11-28T15:45:42Z",
-          "localizedDescription": "构建 #13 · 提交 50f3e6c: Keyboard layout per reference: swipe-up punctuation for all schemes, 分词 key, emoji and comma keys, 中/英 label",
-          "downloadURL": "https://github.com/0xSny/xiaoxiang-ime/releases/download/v1.0.13/CustomIME.ipa",
-          "size": 11958455,
           "minOSVersion": "16.0"
         }
       ],
